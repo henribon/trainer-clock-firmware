@@ -6,7 +6,15 @@
 #include <ArduinoJson.h>
 #include <time.h>
 #include <memory>
+// Validar o certificado do Notion precisa de ~5 KB a mais de RAM durante a conexão, o que não
+// cabe no ESP8266 junto com o GIF (a v1.5.0 entrou em loop de reinício). Fica desligado; para
+// tentar de novo, compile com -DNOTION_VERIFY_CERT=1.
+#ifndef NOTION_VERIFY_CERT
+#define NOTION_VERIFY_CERT 0
+#endif
+#if NOTION_VERIFY_CERT
 #include "certs.h"
+#endif
 
 Task tasks[MAX_TASKS];
 int taskCount = 0;
@@ -27,14 +35,27 @@ static bool timeValid() { return time(nullptr) > 1700000000; }
 // para validar, então nem tenta (o token nunca sai por uma conexão não verificada).
 static int notionCall(const char* method, const String& path, const String& body,
                       JsonDocument* out = nullptr, JsonDocument* filter = nullptr) {
-  if (WiFi.status() != WL_CONNECTED || cfg.token.length() < 10) return -1;
-  if (!timeValid()) { strlcpy(notionErr, "Hora ainda não sincronizada", sizeof(notionErr)); return -1; }
+  if (cfg.token.length() < 10) return -1;
+  if (WiFi.status() != WL_CONNECTED) { snprintf_P(notionErr, sizeof(notionErr), PSTR("Wi-Fi desconectado")); return -1; }
+  if (!timeValid()) { snprintf_P(notionErr, sizeof(notionErr), PSTR("Hora ainda não sincronizada")); return -1; }
+  // A conexão segura precisa de um bloco de ~17 KB e ~28 KB no total. Sem isso, a biblioteca
+  // reiniciaria o relógio ao falhar a alocação: melhor pular esta busca e tentar depois.
+  if (ESP.getMaxFreeBlockSize() < 17500 || ESP.getFreeHeap() < 28000) {
+    snprintf_P(notionErr, sizeof(notionErr), PSTR("Pouca memória (%u/%u), tento depois"), ESP.getFreeHeap(), ESP.getMaxFreeBlockSize());
+    Serial.printf_P(PSTR("[notion] %s\n"), notionErr);
+    return -1;
+  }
+#if NOTION_VERIFY_CERT
   BearSSL::X509List cas;  // declarado antes do client: precisa viver mais que ele
   for (const CaCert& c : CA_CERTS) cas.append(c.der, c.len);
   BearSSL::WiFiClientSecure client;
   client.setTrustAnchors(&cas);
-  if (client.probeMaxFragmentLength("api.notion.com", 443, 1024)) client.setBufferSizes(1024, 1024);
-  else client.setBufferSizes(16384, 1024);
+#else
+  BearSSL::WiFiClientSecure client;
+  client.setInsecure();
+#endif
+  if (client.probeMaxFragmentLength("api.notion.com", 443, 1024)) client.setBufferSizes(1024, 512);
+  else client.setBufferSizes(16384, 512);  // os pedidos são pequenos: 512 bytes de envio bastam
   HTTPClient http;
   http.useHTTP10(true);
   http.setTimeout(15000);
@@ -124,7 +145,7 @@ bool fetchTasks(int* completedOut) {
   const String openFilter = F("{\"property\":\"Finalizado\",\"checkbox\":{\"equals\":false}}");
   while (nOpen < MAX_OPEN) {
     JsonDocument doc;
-    if (!queryTasks(openFilter, cursor, MAX_TASKS, doc, filter)) break;
+    if (!queryTasks(openFilter, cursor, 10, doc, filter)) break;  // páginas pequenas: menos memória por vez
     if (!pages) taskCount = 0;  // primeira página boa: a lista da tela é refeita aqui mesmo
     pages++;
     for (JsonObject res : doc["results"].as<JsonArray>()) {
@@ -199,8 +220,69 @@ bool fetchTasks(int* completedOut) {
   return true;
 }
 
+// Código de condição do wttr.in (padrão WWO) -> código WMO do Open-Meteo, que é o que
+// weatherMatches entende: 0 limpo, 2 parcial, 3 nublado, 45 névoa, 61 chuva, 71 neve, 95 raios.
+static int wwoToWmo(int c) {
+  switch (c) {
+    case 113: return 0;
+    case 116: return 2;
+    case 119: case 122: return 3;
+    case 143: case 248: case 260: return 45;
+    case 200: case 386: case 389: case 392: case 395: return 95;
+    case 179: case 182: case 185: case 227: case 230: case 317: case 320: case 323: case 326: case 329:
+    case 332: case 335: case 338: case 350: case 362: case 365: case 368: case 371: case 374: case 377: return 71;
+    default: return 61;  // 176, 263..314, 353..359: garoa e chuva
+  }
+}
+
+// Reserva: wttr.in (gratuito, HTTP simples). Os números vêm como texto.
+static bool fetchWeatherWttr() {
+  WiFiClient client;
+  HTTPClient http;
+  http.useHTTP10(true);
+  http.setTimeout(15000);
+  char url[96];
+  snprintf_P(url, sizeof(url), PSTR("http://wttr.in/%.3f,%.3f?format=j1"), cfg.lat, cfg.lon);
+  if (!http.begin(client, url)) return false;
+  http.setUserAgent(F("curl/8"));  // com cara de navegador, o wttr.in devolve HTML
+  int code = http.GET();
+  if (code != 200) { http.end(); Serial.printf_P(PSTR("[clima] wttr.in -> %d\n"), code); return false; }
+  JsonDocument filter;
+  filter["current_condition"][0]["temp_C"] = true;
+  filter["current_condition"][0]["weatherCode"] = true;
+  filter["weather"][0]["maxtempC"] = true;
+  filter["weather"][0]["mintempC"] = true;
+  filter["weather"][0]["hourly"][0]["chanceofrain"] = true;
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+  http.end();
+  if (err || !doc["current_condition"][0]["temp_C"].is<const char*>()) return false;
+  auto num = [](JsonVariant v) { return atoi(v | "0"); };
+  auto maxRain = [&](JsonVariant day) { int m = 0; for (JsonVariant h : day["hourly"].as<JsonArray>()) m = max(m, num(h["chanceofrain"])); return m; };
+  wx.temp = num(doc["current_condition"][0]["temp_C"]);
+  wx.code = wwoToWmo(num(doc["current_condition"][0]["weatherCode"]));
+  time_t n = time(nullptr); struct tm t; localtime_r(&n, &t);
+  wx.isDay = t.tm_hour >= 6 && t.tm_hour < 18;
+  wx.tMax0 = num(doc["weather"][0]["maxtempC"]);
+  wx.tMin0 = num(doc["weather"][0]["mintempC"]);
+  wx.rain0 = maxRain(doc["weather"][0]);
+  wx.tMax1 = num(doc["weather"][1]["maxtempC"]);
+  wx.rain1 = maxRain(doc["weather"][1]);
+  wx.ok = true;
+  wx.at = millis();
+  Serial.println(F("[clima] usando wttr.in (Open-Meteo indisponível)"));
+  return true;
+}
+
+static bool fetchWeatherOpenMeteo();
+
+// Open-Meteo primeiro; se falhar (ele já ficou fora do ar), wttr.in.
 bool fetchWeather() {
   if (WiFi.status() != WL_CONNECTED) return false;
+  return fetchWeatherOpenMeteo() || fetchWeatherWttr();
+}
+
+static bool fetchWeatherOpenMeteo() {
   WiFiClient client;
   HTTPClient http;
   http.useHTTP10(true);
@@ -215,8 +297,15 @@ bool fetchWeather() {
   if (!http.begin(client, url)) return false;
   int code = http.GET();
   if (code != 200) { http.end(); return false; }
+  JsonDocument filter;
+  filter["current"]["temperature_2m"] = true;
+  filter["current"]["weather_code"] = true;
+  filter["current"]["is_day"] = true;
+  filter["daily"]["temperature_2m_max"] = true;
+  filter["daily"]["temperature_2m_min"] = true;
+  filter["daily"]["precipitation_probability_max"] = true;
   JsonDocument doc;
-  DeserializationError err = deserializeJson(doc, http.getStream());
+  DeserializationError err = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
   http.end();
   if (err) return false;
   wx.temp = doc["current"]["temperature_2m"] | 0.0f;

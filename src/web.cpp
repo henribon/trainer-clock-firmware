@@ -122,6 +122,9 @@ static void handleState() {
   d["city"] = cfg.city; d["lat"] = cfg.lat; d["lon"] = cfg.lon;
   d["bright"] = cfg.bright; d["blinv"] = cfg.blInvert; d["purple"] = cfg.purple;
   d["heap"] = ESP.getFreeHeap();
+  d["maxBlock"] = ESP.getMaxFreeBlockSize();
+  d["reset"] = ESP.getResetReason();
+  d["uptime"] = millis() / 1000;
   FSInfo fi; LittleFS.info(fi);
   d["fsUsed"] = fi.usedBytes; d["fsTotal"] = fi.totalBytes;
   JsonObject w = d["wx"].to<JsonObject>();
@@ -378,6 +381,16 @@ static void handleCatch() {
   sendJson(d);
 }
 
+// Recomeçar a jornada. Pede confirm=RECOMECAR para não acontecer por engano.
+static void handleReset() {
+  if (server.arg("confirm") != "RECOMECAR") return sendErr(F("Confirmação ausente"));
+  uiPauseGif();
+  Mon* m = resetJourney();
+  if (!m) return sendErr(F("Nenhuma espécie no relógio"));
+  JsonDocument d; d["ok"] = true; d["uid"] = m->uid; d["sp"] = m->sp;
+  sendJson(d);
+}
+
 // Tipo é da espécie: muda para todos os Pokémon dela.
 static void handleSetType() {
   Species* sp = findSpecies(server.arg("id").c_str());
@@ -438,6 +451,7 @@ void webInit() {
   server.on("/api/nick", HTTP_POST, []() { if (guardPost()) handleNick(); });
   server.on("/api/box", HTTP_POST, []() { if (guardPost()) handleBox(); });
   server.on("/api/species/delete", HTTP_POST, []() { if (guardPost()) handleSpeciesDelete(); });
+  server.on("/api/reset", HTTP_POST, []() { if (guardPost()) handleReset(); });
   server.on("/api/focus/start", HTTP_POST, []() { if (guardPost()) handleFocusStart(); });
   server.on("/api/focus/stop", HTTP_POST, []() { if (guardPost()) handleFocusStop(); });
   server.on("/api/encounter/catch", HTTP_POST, []() { if (guardPost()) handleCatch(); });

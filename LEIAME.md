@@ -21,7 +21,7 @@ Ligação, com a antena do módulo para cima (fileira do lado do USB-C, de cima 
 Passo a passo completo em [`firmware/COMANDOS.txt`](firmware/COMANDOS.txt). O comando principal:
 
 ```bash
-esptool --port COM7 --before no-reset --baud 115200 write-flash 0x0 relogio-pokemon-v1.5.0.bin 0x200000 relogio-pokemon-v1.5.0-dados.bin
+esptool --port COM7 --before no-reset --baud 115200 write-flash 0x0 relogio-pokemon-v1.5.4.bin 0x200000 relogio-pokemon-v1.5.4-dados.bin
 ```
 
 Na primeira vez, o relógio cria a rede **Relogio-Pokemon**. Conecte nela, abra `192.168.4.1` e configure o Wi-Fi (2,4 GHz), o token do Notion e a **senha do painel**.
@@ -35,14 +35,17 @@ No painel do relógio, na seção "Atualizar firmware", envie o arquivo `.bin.gz
 - **Senha do painel** (usuário `admin`, 8 caracteres ou mais). Enquanto não existir, o painel fica aberto e mostra um aviso. Com ela definida, a rede Relogio-Pokemon (quando o relógio fica sem Wi-Fi) também passa a pedir essa senha. Esquecer a senha exige regravar pelo cabo.
 - O painel só responde pelo IP do relógio (ou pelo nome `relogio-pokemon`) e as ações exigem um cabeçalho que outros sites não conseguem enviar.
 - Mais de 10 senhas erradas em 1 minuto bloqueiam o painel até o minuto acabar.
-- A conexão com o Notion confere o certificado do servidor (raízes em `src/certs.h`). Sem a hora sincronizada, o relógio não chama o Notion. Se o Notion trocar para uma emissora que não está na lista, o painel mostra "Certificado/TLS recusado": atualize `tools/build_certs.py` e o firmware.
+- A conexão com o Notion é criptografada, mas **não confere o certificado do servidor**: a validação precisa de ~5 KB a mais de RAM e não cabe no ESP8266 junto com o GIF (a v1.5.0 entrou em loop de reinício por isso). O código continua pronto (`-DNOTION_VERIFY_CERT=1`, raízes em `src/certs.h`) para quando sobrar memória.
+- Antes de cada conexão com o Notion, o relógio confere se há memória suficiente. Se não houver, pula aquela busca e mostra "Pouca memória" no painel, em vez de reiniciar.
 
 ## Regras
 
-- Tarefas: todas as tarefas não finalizadas da base do Notion. Uma por vez, trocando a cada 5 minutos. Urgentes primeiro.
+- Tarefas: todas as tarefas não finalizadas da base do Notion. Uma por vez, trocando a cada 5 minutos. Urgentes primeiro. Busca a cada 5 minutos; enquanto a primeira não der certo, a cada 1 minuto.
+- Clima: Open-Meteo a cada 15 minutos. Se ele falhar, usa o wttr.in como reserva. Sem clima, tenta de novo a cada 1 minuto.
+- Recomeçar jornada: botão no painel. Apaga PC, time, Pokébolas, insígnias e Pokédex e sorteia um inicial novo; mantém Wi-Fi, Notion e os GIFs.
 - Pokémon: um por hora, na ordem do time (até 6).
-- PC: todos os seus Pokémon (até 40, em 2 caixas de 20). Cada um guarda nível, XP, XP total, data de captura e apelido, dentro ou fora do time. Soltar apaga só aquele Pokémon.
-- Espécies: os GIFs guardados no relógio (até 40), cada um com um tipo. Enviar um GIF novo pelo painel cria a espécie e coloca um Pokémon dela no PC. Ao atualizar da v1.3, os dados antigos são convertidos sozinhos.
+- PC: todos os seus Pokémon (até 30, em 2 caixas de 15). Cada um guarda nível, XP, XP total, data de captura e apelido, dentro ou fora do time. Soltar apaga só aquele Pokémon.
+- Espécies: os GIFs guardados no relógio (até 30), cada um com um tipo. Enviar um GIF novo pelo painel cria a espécie e coloca um Pokémon dela no PC. Ao atualizar da v1.3, os dados antigos são convertidos sozinhos.
 - Tarefa concluída: +10 XP para todo o time. Conta quando a tarefa é marcada como Finalizado e estava aberta na busca anterior. Tarefa apagada, movida ou de outra base não conta, e a mesma tarefa não conta duas vezes. Trocar a base no painel recomeça a contagem do zero.
 - Clima do tipo: +5 XP para o Pokémon na tela quando o clima combina com o tipo dele por 30 minutos dentro da mesma hora. Vale uma vez por hora; se o Pokémon da tela mudar, a contagem recomeça para o novo. Clima sem atualizar há mais de 45 minutos não conta.
 - Nível: precisa de 20 × nível atual de XP. Não há nível máximo.

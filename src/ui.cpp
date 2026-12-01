@@ -10,6 +10,7 @@
 #include <AnimatedGIF.h>
 #include <ESP8266WiFi.h>
 #include <time.h>
+#include <new>
 
 TFT_eSPI tft;
 static bool uiReady = false;
@@ -130,7 +131,9 @@ void uiPauseGif() {
 static AnimatedGIF* gifOpenAt(const char* sp, int bx, int by) {
   tft.fillRect(bx, by, 64, 64, C_B);
   if (!sp || !sp[0]) return nullptr;
-  AnimatedGIF* g = new AnimatedGIF();
+  // sem memória contínua suficiente: fica sem GIF em vez de reiniciar o relógio
+  if (ESP.getMaxFreeBlockSize() < sizeof(AnimatedGIF) + 512) return nullptr;
+  AnimatedGIF* g = new (std::nothrow) AnimatedGIF();
   if (!g) return nullptr;
   g->begin(GIF_PALETTE_RGB565_LE);
   String p = monPath(sp);
@@ -530,7 +533,13 @@ void uiLoop() {
   if (cardUntil && (int32_t)(ms - cardUntil) >= 0) cardUntil = 0;
   if (wantMode() != mode) { uiDrawAll(); return; }
 
+  // GIF que não abriu por falta de memória: tenta de novo a cada 10 s
+  static uint32_t gifRetry = 0;
+  bool retryGif = !gif && ms - gifRetry > 10000;
+  if (retryGif) gifRetry = ms;
+
   if (mode == M_BATTLE) {
+    if (retryGif) { Mon* fm = findMon(focus.uid); if (fm) openGifAt(fm->sp, 8, 116); }
     if (t.tm_sec != lastSec) { lastSec = t.tm_sec; drawBattleTick(); }
     if (toastUntil && (int32_t)(ms - toastUntil) >= 0) { toastUntil = 0; drawBattleHint(); }
     return;
@@ -547,6 +556,7 @@ void uiLoop() {
   Mon* m = currentMon(t.tm_hour);
   const char* sp = homeSpecies(m);
   if (homeKeyFor(sp) != homeKey) { homeKey = homeKeyFor(sp); drawHeader(t); drawLv(m); drawFooter(m); openGifAt(sp, 166, 54); }
+  else if (retryGif && sp) openGifAt(sp, 166, 54);
   int ti = taskIndexFor(t);
   if (toastUntil && (int32_t)(ms - toastUntil) >= 0) { toastUntil = 0; drawBox(ti); drawLv(m); }
   if (ti != lastTask) {

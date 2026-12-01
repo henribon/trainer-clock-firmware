@@ -249,6 +249,12 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:1
   </section>
 
   <section>
+    <h2>RECOMECAR JORNADA</h2>
+    <p class="hint">Apaga o PC, o time, as Pokébolas, as insígnias e a Pokédex, e sorteia um Pokémon inicial novo entre as espécies. Wi-Fi, Notion e os GIFs continuam. Não dá para desfazer.</p>
+    <div class="row"><button class="del" id="resetBtn" type="button">Recomeçar jornada</button><span class="msg" id="resetMsg"></span></div>
+  </section>
+
+  <section>
     <h2>ATUALIZAR FIRMWARE</h2>
     <p class="hint">Envie o arquivo <b>.bin.gz</b> (compactado). O .bin comum não cabe no espaço livre. O relógio reinicia sozinho no fim.</p>
     <div class="row"><input type="file" id="fwFile" accept=".gz,.bin"><button id="fwSend" type="button">Atualizar</button><span class="msg" id="fwMsg"></span></div>
@@ -460,6 +466,12 @@ $("cfg").onsubmit=async ev=>{ev.preventDefault();const fd=new FormData(ev.target
     if(newAdmin){msg($("cfgMsg"),"Senha salva. Recarregue a página e entre com o usuário admin e a nova senha.","ok");return;}
     msg($("cfgMsg"),"Salvo.","ok");setTimeout(load,800);}catch(e){msg($("cfgMsg"),e.message,"err");}};
 
+$("resetBtn").onclick=async()=>{const b=$("resetBtn");
+  if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Confirmar: apagar tudo e sortear?";setTimeout(()=>{b.dataset.armed="";b.textContent="Recomeçar jornada";},4000);return;}
+  b.dataset.armed="";b.textContent="Recomeçar jornada";b.disabled=true;
+  try{const j=await post("/api/reset",form({confirm:"RECOMECAR"}));selUid=j.uid;box=0;msg($("resetMsg"),`Jornada recomeçada! Seu inicial é ${j.sp.toUpperCase()}.`,"ok");await load();}
+  catch(e){msg($("resetMsg"),e.message,"err");}
+  b.disabled=false;};
 $("fwSend").onclick=async()=>{
   const f=$("fwFile").files[0];if(!f)return msg($("fwMsg"),"Escolha o arquivo.","err");
   if(!/\.bin(\.gz)?$/i.test(f.name))return msg($("fwMsg"),"Use o arquivo .bin.gz do firmware.","err");

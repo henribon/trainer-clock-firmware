@@ -2,12 +2,12 @@
 #include <Arduino.h>
 #include <TFT_eSPI.h>
 
-#define FW_VERSION "1.5.0"
+#define FW_VERSION "1.5.4"
 #define MAX_TASKS 24
 #define MAX_TEAM 6
-#define MAX_SPECIES 40  // GIFs diferentes guardados no relógio
-#define MAX_MONS 40     // Pokémon no PC (2 caixas de 20)
-#define BOX_SIZE 20
+#define MAX_SPECIES 30  // GIFs diferentes guardados no relógio
+#define MAX_MONS 30     // Pokémon no PC (2 caixas de 15)
+#define BOX_SIZE 15
 #define MAX_BOXES 2
 #define MAX_OPEN 120   // tarefas abertas lembradas (para saber o que foi concluído)
 #define MAX_DONE 64    // tarefas que já deram XP (evita contar duas vezes)
@@ -31,7 +31,7 @@ struct Config {
   bool purple = false;     // cor de destaque roxa em vez de verde
 };
 
-struct Task { uint32_t h; char name[56]; bool urgent; };
+struct Task { uint32_t h; char name[44]; bool urgent; };
 // Espécie: o GIF (/m/<id>.gif) e o tipo. Vários Pokémon podem ser da mesma espécie.
 struct Species { char id[16]; char type[4]; uint8_t dex; };  // dex: DEX_SEEN | DEX_CAUGHT
 // Um Pokémon do PC. O nível e o XP ficam com ele, dentro ou fora do time.
@@ -171,6 +171,7 @@ void questTick();                          // chamar sempre no loop
 void saveTrainer();
 bool focusStart(int minutes, int gym, String& err);
 void focusStop();                          // desistir: o Pokémon desmaia
+Mon* resetJourney();                       // recomeça do zero com um inicial sorteado
 uint32_t focusRemaining();                 // segundos
 int focusRewardXp();
 void onTasksDone(int n);                   // Pokébolas e chance de encontro

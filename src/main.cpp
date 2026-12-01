@@ -44,19 +44,22 @@ static void doFetchTasks() {
 // Atividades novas no Notion (botão, atalho do iPhone ou Apple Watch) viram XP.
 static void doFetchActivities() {
   uiPauseGif();
-  std::unique_ptr<Activity[]> actsP(new (std::nothrow) Activity[5]);  // só durante a busca
-  if (!actsP) return;
-  Activity* acts = actsP.get();
-  int n = fetchActivities(acts, 5);
   int total = 0, ups = 0, counted = 0;
   String last;
-  for (int i = 0; i < n; i++) {
-    int xp = activityXp(acts[i].minutes);
-    if (!markActivity(acts[i].id, xp)) continue;  // só dá XP se conseguiu marcar, para não contar duas vezes
-    ups += awardActivity(acts[i].tipo, acts[i].minutes, &xp);
-    total += xp; counted++;
-    last = acts[i].tipo;
-    yield();
+  {
+    // só existe durante a busca; é liberado antes de reabrir o GIF (que precisa de um bloco contínuo)
+    std::unique_ptr<Activity[]> actsP(new (std::nothrow) Activity[5]);
+    if (!actsP) { uiRefreshData(); return; }
+    Activity* acts = actsP.get();
+    int n = fetchActivities(acts, 5);
+    for (int i = 0; i < n; i++) {
+      int xp = activityXp(acts[i].minutes);
+      if (!markActivity(acts[i].id, xp)) continue;  // só dá XP se conseguiu marcar, para não contar duas vezes
+      ups += awardActivity(acts[i].tipo, acts[i].minutes, &xp);
+      total += xp; counted++;
+      last = acts[i].tipo;
+      yield();
+    }
   }
   uiRefreshData();
   if (counted) {
@@ -106,15 +109,19 @@ void loop() {
   uiLoop();
   questTick();
   uint32_t ms = millis();
-  if (forceFetch || ms - lastTasks > 5UL * 60 * 1000) {
+  // a cada 5 min; enquanto a primeira busca não deu certo, a cada 1 min
+  if (forceFetch || ms - lastTasks > (tasksOk ? 5UL * 60 : 60UL) * 1000) {
     forceFetch = false;
     lastTasks = ms;
     doFetchTasks();
     doFetchActivities();
   }
-  if (ms - lastWx > 15UL * 60 * 1000) {
+  // a cada 15 min; sem clima, a cada 1 min. O GIF fecha durante a busca para sobrar memória.
+  if (ms - lastWx > (wx.ok ? 15UL * 60 : 60UL) * 1000) {
     lastWx = ms;
-    if (fetchWeather()) uiRefreshData();
+    uiPauseGif();
+    fetchWeather();
+    uiRefreshData();
   }
   // XP de clima: conta os minutos em que o clima combina com quem está na tela
   Mon* wxMon; bool wxUp;

@@ -248,6 +248,25 @@ static void focusWin() {
   uiToast(msg);
 }
 
+// Recomeçar a jornada: apaga PC, time, Pokébolas, insígnias, Pokédex, foco e encontro.
+// Mantém Wi-Fi, Notion e os GIFs (espécies). Sorteia um Pokémon inicial novo.
+Mon* resetJourney() {
+  if (!speciesCount) return nullptr;
+  while (monCount) releaseMon(mons[0].uid);
+  for (int i = 0; i < speciesCount; i++) species[i].dex = 0;
+  trainer = Trainer();
+  focus = Focus();
+  enc = Encounter();
+  Mon* m = addMon(species[ESP.random() % speciesCount].id);
+  if (m) { team[0] = m->uid; teamCount = 1; }
+  saveSpecies(); saveMons(); saveTeam();
+  saveTrainer(); saveFocus(); saveEnc();
+  Serial.printf_P(PSTR("[jornada] recomecou com %s\n"), m ? m->sp : "-");
+  uiDrawAll();
+  if (m) uiToast(String("SEU INICIAL: ") + monName(m) + "!");
+  return m;
+}
+
 void questTick() {
   static uint32_t last = 0;
   if (millis() - last < 1000) return;
