@@ -59,13 +59,14 @@ void loadConfig() {
   cfg.bright = d["bright"] | cfg.bright;
   cfg.blInvert = d["blinv"] | cfg.blInvert;
   cfg.purple = d["purple"] | cfg.purple;
+  cfg.pageFixed = d["fixpage"] | cfg.pageFixed;
 }
 
 bool saveConfig() {
   JsonDocument d;
   d["ssid"] = cfg.ssid; d["pass"] = cfg.pass; d["token"] = cfg.token; d["admin"] = cfg.adminPass; d["ds"] = cfg.dsId; d["act"] = cfg.actDs;
   d["city"] = cfg.city; d["lat"] = cfg.lat; d["lon"] = cfg.lon; d["bright"] = cfg.bright;
-  d["blinv"] = cfg.blInvert; d["purple"] = cfg.purple;
+  d["blinv"] = cfg.blInvert; d["purple"] = cfg.purple; d["fixpage"] = cfg.pageFixed;
   File f = LittleFS.open(CFG_FILE, "w");
   if (!f) return false;
   serializeJson(d, f);

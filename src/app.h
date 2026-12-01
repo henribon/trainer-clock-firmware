@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <TFT_eSPI.h>
 
-#define FW_VERSION "1.6.1"
+#define FW_VERSION "1.6.3"
 #define MAX_TASKS 24
 #define MAX_TEAM 6
 #define MAX_SPECIES 30  // GIFs diferentes guardados no relógio
@@ -29,6 +29,7 @@ struct Config {
   uint8_t bright = 80;     // 0..100
   bool blInvert = true;    // luz de fundo ligada em nível baixo
   bool purple = false;     // cor de destaque roxa em vez de verde
+  bool pageFixed = false;  // telas: false = revezar com troca suave; true = fixa em Hora e data
 };
 
 struct Task { uint32_t h; char name[44]; bool urgent; };
@@ -190,6 +191,7 @@ void uiInit();
 void uiRefreshData();
 void uiStarter(const Mon* m);   // apresenta o Pokémon inicial
 bool uiGifOk();
+bool uiBusy();                  // no meio de uma troca suave de página
 uint16_t uiGifFails();
 void uiSetBacklight();
 void uiMessage(const String& l1, const String& l2, const String& l3);

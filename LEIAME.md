@@ -21,7 +21,7 @@ Ligação, com a antena do módulo para cima (fileira do lado do USB-C, de cima 
 Passo a passo completo em [`firmware/COMANDOS.txt`](firmware/COMANDOS.txt). O comando principal:
 
 ```bash
-esptool --port COM7 --before no-reset --baud 115200 write-flash 0x0 relogio-pokemon-v1.6.1.bin 0x200000 relogio-pokemon-v1.6.1-dados.bin
+esptool --port COM7 --before no-reset --baud 115200 write-flash 0x0 relogio-pokemon-v1.6.3.bin 0x200000 relogio-pokemon-v1.6.3-dados.bin
 ```
 
 Na primeira vez, o relógio cria a rede **Relogio-Pokemon**. Conecte nela, abra `192.168.4.1` e configure o Wi-Fi (2,4 GHz), o token do Notion e a **senha do painel**.
@@ -49,8 +49,8 @@ No painel do relógio, na seção "Atualizar firmware", envie o arquivo `.bin.gz
 - Tarefa concluída: +10 XP para todo o time. Conta quando a tarefa é marcada como Finalizado e estava aberta na busca anterior. Tarefa apagada, movida ou de outra base não conta, e a mesma tarefa não conta duas vezes. Trocar a base no painel recomeça a contagem do zero.
 - Clima do tipo: +5 XP para o Pokémon na tela quando o clima combina com o tipo dele por 30 minutos dentro da mesma hora. Vale uma vez por hora; se o Pokémon da tela mudar, a contagem recomeça para o novo. Clima sem atualizar há mais de 45 minutos não conta.
 - Nível: precisa de 20 × nível atual de XP. Não há nível máximo.
-- Pokémon inicial: numa instalação nova, o relógio sorteia uma das espécies que já tem e começa só com ela. Pelo botão Recomeçar jornada, o painel sorteia entre todos os 1025 Pokémon (só primeiras formas, nunca uma evolução), busca o GIF animado e o tipo na PokeAPI e envia ao relógio (cada recomeço guarda mais uma espécie; o limite é 30, e dá para apagar GIFs sem uso na seção Espécies).
-- Telas: três páginas se revezam na tela (Hora e data 20 s, Clima 10 s, Tarefas 12 s), com o GIF do Pokémon sempre no mesmo lugar. A faixa de baixo mostra a página atual; com um Pokémon selvagem por perto, mostra o aviso de captura. A página Clima mostra quais tipos ganham XP de clima naquele momento.
+- Pokémon inicial: numa instalação nova, o relógio sorteia uma das espécies que já tem e começa só com ela. Pelo botão Recomeçar jornada, o painel sorteia 6 entre todos os 1025 Pokémon (só primeiras formas, nunca uma evolução) e você escolhe 1; o GIF animado e o tipo vêm da PokeAPI. Sortear não apaga nada: só confirmar a escolha (cada recomeço guarda mais uma espécie; o limite é 30, e dá para apagar GIFs sem uso na seção Espécies).
+- Telas: três páginas se revezam (Hora e data 30 s, Clima 15 s, Tarefas 15 s), com o GIF do Pokémon sempre no mesmo lugar. A troca é suave: a luz apaga devagar, a página muda no escuro e a luz volta, sem barras andando na tela. Nas Configurações do painel dá para deixar a tela fixa em Hora e data. A faixa de baixo mostra a página atual; com um Pokémon selvagem por perto, mostra o aviso de captura. A página Clima mostra quais tipos ganham XP de clima naquele momento.
 - Foco: começa pelo painel ou pelo Modo Foco do iPhone (veja `ATALHOS-IPHONE.md`), de 5 a 120 minutos. O Pokémon na tela entra em batalha; a vida do adversário cai conforme o tempo passa. Terminar dá 1 XP por minuto + 10, uma Pokébola e um dia na sequência, e o adversário fica 60 minutos esperando captura. Desistir faz o Pokémon desmaiar: sem XP, e a sequência volta a zero.
 - Pokémon selvagens: aparecem ao vencer um foco, ao concluir tarefas (30% por tarefa) e de surpresa na virada da hora, das 8h às 21h (15%). Ficam 30 minutos. Espécies que combinam com o clima aparecem mais. Captura pelo painel, gastando uma Pokébola: a chance sobe com o nível do seu time e é maior para quem foi vencido no foco. Se escapar, metade das vezes ele foge.
 - Pokébolas: começa com 5. +1 por tarefa concluída, +1 por foco vencido, +3 por ginásio.

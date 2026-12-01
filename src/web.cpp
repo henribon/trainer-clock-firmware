@@ -120,7 +120,7 @@ static void handleState() {
   d["ds"] = cfg.dsId;
   d["act"] = cfg.actDs;
   d["city"] = cfg.city; d["lat"] = cfg.lat; d["lon"] = cfg.lon;
-  d["bright"] = cfg.bright; d["blinv"] = cfg.blInvert; d["purple"] = cfg.purple;
+  d["bright"] = cfg.bright; d["blinv"] = cfg.blInvert; d["purple"] = cfg.purple; d["fixpage"] = cfg.pageFixed;
   d["heap"] = ESP.getFreeHeap();
   d["maxBlock"] = ESP.getMaxFreeBlockSize();
   d["reset"] = ESP.getResetReason();
@@ -208,6 +208,7 @@ static void handleConfig() {
   if (server.hasArg("bright")) cfg.bright = constrain(server.arg("bright").toInt(), 5, 100);
   if (server.hasArg("blinv")) cfg.blInvert = server.arg("blinv") == "1";
   if (server.hasArg("purple")) cfg.purple = server.arg("purple") == "1";
+  if (server.hasArg("fixpage")) cfg.pageFixed = server.arg("fixpage") == "1";
   if (!saveConfig()) return sendErr(F("Não consegui salvar"), 500);
   uiSetBacklight();
   if (reconnect) {
