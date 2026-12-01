@@ -25,7 +25,7 @@ esptool --port COM7 --before no-reset --baud 460800 read-flash 0 0x400000 backup
 
 PASSO 2 - GRAVAR O RELOGIO POKEMON (entre de novo no modo de gravacao)
 
-esptool --port COM7 --before no-reset --baud 460800 write-flash 0x0 relogio-pokemon-v1.6.3.bin 0x200000 relogio-pokemon-v1.6.3-dados.bin
+esptool --port COM7 --before no-reset --baud 460800 write-flash 0x0 relogio-pokemon-v1.7.0.bin 0x200000 relogio-pokemon-v1.7.0-dados.bin
 
  -> Espere "Hash of data verified" duas vezes.
 
@@ -33,7 +33,7 @@ esptool --port COM7 --before no-reset --baud 460800 write-flash 0x0 relogio-poke
  insignias) e o relogio sorteia um Pokemon inicial novo. Se o relogio ja roda o
  Relogio Pokemon e voce quer manter seus Pokemon, grave so o programa:
 
-esptool --port COM7 --before no-reset --baud 460800 write-flash 0x0 relogio-pokemon-v1.6.3.bin
+esptool --port COM7 --before no-reset --baud 460800 write-flash 0x0 relogio-pokemon-v1.7.0.bin
 
 
 PASSO 3 - VER O QUE ELE DIZ (sem ponte no contato 5)
@@ -59,5 +59,5 @@ SE DER ERRO
 
 ATUALIZACOES FUTURAS (sem cabo, depois que estiver funcionando)
  Abra o painel do relogio -> secao "Atualizar firmware" -> envie o arquivo .bin.gz
- (ex.: relogio-pokemon-v1.6.3-atualizacao-wifi.bin.gz). Ele cabe no espaco livre.
+ (ex.: relogio-pokemon-v1.7.0-atualizacao-wifi.bin.gz). Ele cabe no espaco livre.
  NUNCA envie pelo painel do firmware ORIGINAL: ele nao tem espaco.
