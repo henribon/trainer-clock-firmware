@@ -1,13 +1,15 @@
 // Regras de XP e nível.
 #include "app.h"
 
-int needXp(int lv) { return 20 * lv; }
+// Sem nível máximo: o limite prático é o tamanho do campo (65535).
+uint32_t needXp(uint16_t lv) { return 20UL * lv; }
 
-bool awardMon(Mon* m, int xp) {
+bool awardMon(Mon* m, uint32_t xp) {
   if (!m) return false;
   bool up = false;
+  m->total += xp;
   uint32_t total = m->xp + xp;
-  while (total >= (uint32_t)needXp(m->lv) && m->lv < 100) { total -= needXp(m->lv); m->lv++; up = true; }
+  while (m->lv < 0xFFFF && total >= needXp(m->lv)) { total -= needXp(m->lv); m->lv++; up = true; }
   m->xp = total;
   return up;
 }
@@ -19,9 +21,9 @@ int awardTeam(int xp) {
   return ups;
 }
 
-const char* currentMonId(int hour) {
+Mon* currentMon(int hour) {
   if (teamCount == 0) return nullptr;
-  return team[hour % teamCount];
+  return findMon(team[hour % teamCount]);
 }
 
 static bool isRain(int c) { return (c >= 51 && c <= 67) || (c >= 80 && c <= 82); }
@@ -39,6 +41,53 @@ bool weatherMatches(const char* t, int hour) {
   if (!strcmp(t, "PLA")) return isRain(c) || (wx.isDay && c <= 1);
   if (!strcmp(t, "GEL")) return wx.temp <= 15;
   return false;
+}
+
+// ---------- XP de clima ----------
+// A cada minuto, confere se o clima combina com o tipo do Pokémon que está na tela.
+// Com WX_MATCH_MIN minutos dentro da mesma hora, ele ganha +5 XP na hora (uma vez).
+// Se o Pokémon da tela mudar (troca de hora ou de time), a contagem recomeça para o novo.
+// O estado fica salvo, então reiniciar o relógio no meio da hora não perde a contagem.
+static HourTrack ht;
+static bool htLoaded = false;
+
+int weatherTick(Mon** monOut, bool* upOut) {
+  *monOut = nullptr; *upOut = false;
+  time_t now = time(nullptr);
+  if (now < 1700000000) return 0;
+  static uint32_t lastMinute = 0;
+  uint32_t minute = now / 60;
+  if (minute == lastMinute) return 0;
+  lastMinute = minute;
+  if (!htLoaded) { loadHourTrack(ht); htLoaded = true; }
+
+  struct tm t; localtime_r(&now, &t);
+  uint32_t key = now / 3600;
+  Mon* m = currentMon(t.tm_hour);
+  uint16_t uid = m ? m->uid : 0;
+  bool changed = false;
+  if (ht.hourKey != key || ht.mon != uid) {
+    ht = HourTrack();
+    ht.hourKey = key;
+    ht.mon = uid;
+    changed = true;
+  }
+  // clima velho (mais de 45 min sem atualizar) não conta
+  bool fresh = wx.ok && millis() - wx.at < 45UL * 60 * 1000;
+  int xp = 0;
+  if (m && fresh && !ht.paid && weatherMatches(monType(m), t.tm_hour)) {
+    ht.match++;
+    if (ht.match >= WX_MATCH_MIN) {
+      ht.paid = true;
+      xp = 5;
+      *upOut = awardMon(m, xp);
+      saveMons();
+      *monOut = m;
+    }
+    changed = changed || ht.paid || ht.match % 5 == 0;  // grava a cada 5 minutos para poupar a flash
+  }
+  if (changed) saveHourTrack(ht);
+  return xp;
 }
 
 const char* typeLabel(const char* t) {
@@ -83,7 +132,7 @@ int awardActivity(const char* tipo, int minutes, int* xpOut) {
   for (int i = 0; i < teamCount; i++) {
     Mon* m = findMon(team[i]);
     if (!m) continue;
-    if (awardMon(m, xp + (hasBonus(tipo, m->type) ? 10 : 0))) ups++;
+    if (awardMon(m, xp + (hasBonus(tipo, monType(m)) ? 10 : 0))) ups++;
   }
   saveMons();
   return ups;

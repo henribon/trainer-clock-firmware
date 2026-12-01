@@ -69,6 +69,39 @@ Na primeira vez, o iPhone pede permissão para o atalho ler os dados do Saúde: 
 
 ---
 
+## Atalho 3: Modo Foco do iPhone liga o foco do relógio
+
+Quando você ativa um Modo Foco no iPhone (por exemplo, "Trabalho"), o relógio começa uma batalha de foco. Ao desativar, ela termina: **se ainda faltar tempo, conta como desistência** e o Pokémon desmaia. Se o foco já tinha terminado, desativar não faz nada.
+
+Diferente dos outros atalhos, este fala **direto com o relógio**, sem passar pelo Notion. Só funciona com o iPhone **na mesma rede Wi-Fi do relógio**.
+
+Antes de começar:
+
+- **IP fixo do relógio:** no roteador, reserve o IP que aparece no rodapé da tela (reserva de DHCP). Assim o endereço não muda.
+- **Senha do painel:** o atalho entra como usuário `admin`, com a senha que você definiu no painel.
+
+### Automação "ao ativar"
+
+App **Atalhos** → aba **Automação** → **+** → **Foco** → escolha o modo → marque **Ao Ativar** → **Executar Imediatamente**. Ações:
+
+1. **Texto**: `admin:SUA-SENHA-DO-PAINEL`
+2. **Codificar** (Base64) o resultado da ação 1.
+3. **Obter Conteúdo do URL**
+   - URL: `http://IP-DO-RELOGIO/api/focus/start`
+   - Método: **POST**
+   - Cabeçalhos:
+     - `X-Relogio`: `1`
+     - `Authorization`: `Basic ` seguido do resultado da ação 2 (com um espaço depois de Basic)
+   - Corpo da Solicitação: **Formulário**, campo `min` com o número de minutos (ex.: `25`, entre 5 e 120)
+
+### Automação "ao desativar"
+
+Mesmo caminho, marcando **Ao Desativar**. As ações são iguais, mudando só a URL para `http://IP-DO-RELOGIO/api/focus/stop` e sem corpo.
+
+A senha fica guardada só nas automações do seu iPhone. Se trocar a senha do painel, atualize a ação 1 nas duas automações.
+
+---
+
 ## Conferir
 
 Rode o Atalho 1 uma vez. Em segundos aparece uma linha nova na base **Atividades** do Notion, com "Contado" desmarcado. Em até 5 minutos o relógio mostra o aviso de XP e a linha fica marcada.

@@ -69,6 +69,50 @@ button:disabled{opacity:.5;cursor:wait}
 .msg.err{color:var(--bad)}.msg.ok{color:var(--acc)}
 .foot{font-size:12px;color:var(--gry);display:flex;gap:16px;flex-wrap:wrap}
 .foot a{color:var(--lav)}
+section h2{display:flex;gap:10px;align-items:center}section h2 .sp{flex:1}section h2 small{color:var(--gry);font-size:11px}
+.slots{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.slot{cursor:pointer;background:none;font:inherit;color:inherit;padding:8px 4px;gap:6px;min-width:0}
+.slot.on{outline:2px solid var(--acc);outline-offset:-1px}
+.slot .gifbox{width:48px;height:48px}.slot .gifbox img{max-width:48px;max-height:48px}
+.slot .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.slot.empty{border-style:dashed;color:#44434f;font-family:var(--px);justify-content:center;cursor:default;min-height:96px}
+button.chip{padding:5px 9px;font-size:10px}button.chip.on{border-color:var(--acc);color:var(--acc)}
+.boxnav{display:flex;align-items:center;gap:8px;margin-bottom:10px}.boxnav .t{font-family:var(--px);font-size:12px}.boxnav .sp{flex:1}.boxnav .c{font-family:var(--px);font-size:10px;color:var(--gry)}
+.filters{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+.mon{border:1px solid var(--line);padding:8px;display:flex;flex-direction:column;gap:6px;cursor:pointer;background:none;text-align:left;font:inherit;color:inherit;min-width:0}
+.mon.sel{outline:2px solid var(--acc);outline-offset:-1px}
+.mon .nm{font-family:var(--px);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mon .lv{font-family:var(--px);font-size:9px;color:var(--lav);display:flex;justify-content:space-between}
+.gifbox{position:relative}.tag{position:absolute;top:0;left:0;font-family:var(--px);font-size:8px;background:var(--acc);color:#000;padding:0 3px}
+.det{display:flex;gap:14px;align-items:flex-start}.det .gifbox{width:80px;height:80px}.det .gifbox img{max-width:80px;max-height:80px}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px}dt{color:var(--gry)}dd{margin:0;font-weight:500}
+.small{font-size:12px;color:var(--gry);margin:10px 0 0}
+.species{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.sp{min-width:0}.spc{border:1px solid var(--line);padding:8px;display:flex;gap:10px;align-items:center;min-width:0}
+.spc .gifbox{width:44px;height:44px}.spc .gifbox img{max-width:44px;max-height:44px}
+.spc .i{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;font-family:var(--px);font-size:10px}
+.spc .i small{color:var(--gry);font-size:9px}.spc select{padding:3px;font-size:11px}.spc button{padding:3px 6px;font-size:9px}
+.nickrow{display:flex;gap:8px;margin-top:10px}.nickrow input{max-width:180px}
+[hidden]{display:none!important}
+.battle{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center}
+.battle .side{display:flex;gap:12px;align-items:center}
+.battle .who{font-family:var(--px);font-size:11px;display:flex;flex-direction:column;gap:4px}
+.battle .who small{color:var(--lav);font-size:10px}
+.count{font-family:var(--px);font-size:40px;line-height:1;margin:10px 0}
+.hp{height:6px;background:var(--trk);width:180px}.hp i{display:block;height:100%;background:var(--acc)}
+.durs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.durs input{width:90px}
+.encbox{border-color:var(--acc)}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:14px}
+.stat{border:1px solid var(--line);padding:8px 10px}.stat b{display:block;font-family:var(--px);font-weight:400;font-size:16px}.stat span{font-size:12px;color:var(--gry)}
+.badges{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;margin-bottom:14px}
+.badge{aspect-ratio:1;border:1px solid var(--line);display:grid;place-items:center;font-family:var(--px);font-size:10px;color:var(--gry)}
+.badge.won{background:var(--acc);border-color:var(--acc);color:#000}
+.gyms{list-style:none;margin:0;padding:0}.gyms li{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.gyms li:first-child{border-top:0}.gyms .g{font-family:var(--px);font-size:11px;min-width:120px}.gyms .r{flex:1;font-size:12px;color:var(--gry);min-width:160px}
+.gyms button{padding:6px 10px;font-size:10px}.gyms .ok{font-family:var(--px);font-size:10px;color:var(--acc)}
+.warn{border:1px solid var(--bad);color:var(--bad);padding:12px 14px;font-size:14px}
+.warn[hidden]{display:none}
 @media (max-width:560px){.tabs{grid-template-columns:repeat(2,1fr)}.tab:nth-child(3){border-left:0}.tab:nth-child(n+3){border-top:1px solid var(--line)}
   .add{grid-template-columns:1fr}.fields,.cfg{grid-template-columns:1fr}}
 </style>
@@ -77,6 +121,7 @@ button:disabled{opacity:.5;cursor:wait}
 <div class="wrap">
   <div class="top"><span class="sq"></span><span id="clock">--:--</span><span class="sp"></span><span class="ip" id="ip"></span></div>
   <h1>RELOGIO POKEMON</h1>
+  <div class="warn" id="warnPass" hidden>Este painel está sem senha: qualquer pessoa na sua rede pode mudar o relógio. Crie uma senha do painel em Configurações.</div>
 
   <div class="tabs">
     <div class="tab"><div class="l">TEMP</div><div class="v" id="tTemp">--</div><div class="bar"><i id="bTemp"></i></div></div>
@@ -85,11 +130,66 @@ button:disabled{opacity:.5;cursor:wait}
     <div class="tab"><div class="l">TAREFAS</div><div class="v" id="tTasks">--</div><div class="bar"><i id="bTasks"></i></div></div>
   </div>
 
+  <section class="encbox" id="encSec" hidden>
+    <h2>POKEMON SELVAGEM!<span class="sp"></span><small id="encLeft"></small></h2>
+    <div class="side" style="display:flex;gap:14px;align-items:center;margin-top:10px">
+      <div class="gifbox" style="width:80px;height:80px"><img alt="" id="encImg" style="max-width:80px;max-height:80px"></div>
+      <div><div class="nm" id="encName" style="font-family:var(--px);font-size:14px"></div>
+        <p class="hint" id="encInfo" style="margin:6px 0 0"></p></div>
+    </div>
+    <div class="row"><button class="pri" id="encCatch" type="button">Jogar Pokébola</button><button id="encRun" type="button">Deixar ir</button><span class="msg" id="encMsg"></span></div>
+  </section>
+
+  <section id="focusSec">
+    <h2>FOCO<span class="sp"></span><small id="focusTag"></small></h2>
+    <div id="focusIdle">
+      <p class="hint" id="focusHint"></p>
+      <div class="durs" id="durs"></div>
+      <div class="row"><button class="pri" id="focusGo" type="button">Começar foco</button><span class="msg" id="focusMsg"></span></div>
+    </div>
+    <div id="focusRun" hidden>
+      <div class="battle">
+        <div>
+          <div class="who"><span id="foeName"></span><small id="foeLv"></small></div>
+          <div class="hp" style="margin-top:6px"><i id="foeHp"></i></div>
+          <div class="count" id="focusCount">--:--</div>
+          <div class="who"><span id="ownName"></span><small id="ownInfo"></small></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px;align-items:center">
+          <div class="gifbox"><img alt="" id="foeImg"></div>
+          <div class="gifbox"><img alt="" id="ownImg"></div>
+        </div>
+      </div>
+      <div class="row"><button class="del" id="focusQuit" type="button">Desistir</button><span class="msg" id="focusRunMsg"></span></div>
+      <p class="small">Desistir faz o Pokémon desmaiar: sem XP, e a sequência de dias volta a zero.</p>
+    </div>
+  </section>
+
   <section>
     <h2>TIME ATIVO</h2>
-    <p class="hint">Até 6 Pokémon. Eles se revezam na tela, um por hora, nesta ordem.</p>
+    <p class="hint">Até 6 Pokémon. Eles se revezam na tela, um por hora, nesta ordem. Escolha no PC quem entra; toque num slot para ver o Pokémon.</p>
     <div class="slots" id="slots"></div>
-    <div class="row"><button class="pri" id="saveTeam" type="button">Salvar time</button><span class="msg" id="teamMsg"></span></div>
+    <div class="msg" id="teamMsg"></div>
+  </section>
+
+  <section>
+    <h2>PC<span class="sp"></span><small id="pcTotal"></small></h2>
+    <p class="hint">Todos os seus Pokémon. Nível, XP e histórico ficam guardados aqui, dentro ou fora do time.</p>
+    <div class="boxnav"><button class="chip" id="boxPrev" type="button" aria-label="Caixa anterior">&lt;</button><span class="t" id="boxName"></span><span class="sp"></span><span class="c" id="boxCount"></span><button class="chip" id="boxNext" type="button" aria-label="Próxima caixa">&gt;</button></div>
+    <div class="filters" id="filters" role="group" aria-label="Filtro"></div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section id="detail" hidden></section>
+
+  <section>
+    <h2>TREINADOR</h2>
+    <div class="stats" id="stats"></div>
+    <h2 style="margin-top:4px">INSIGNIAS</h2>
+    <p class="hint">Oito ginásios, um por tipo, em ordem. Cada batalha de ginásio é um foco de <span id="gymMin">50</span> minutos contra o líder; terminar vale a insígnia e 3 Pokébolas.</p>
+    <div class="badges" id="badges"></div>
+    <ul class="gyms" id="gyms"></ul>
+    <div class="msg" id="gymMsg"></div>
   </section>
 
   <section>
@@ -101,21 +201,17 @@ button:disabled{opacity:.5;cursor:wait}
   </section>
 
   <section>
-    <h2>BIBLIOTECA</h2>
-    <p class="hint">Todos os Pokémon guardados no relógio. O nível e o XP ficam com cada um, mesmo fora do time.</p>
-    <div class="lib" id="lib"></div>
+    <h2>ESPECIES<span class="sp"></span><small id="spTotal"></small></h2>
+    <p class="hint">GIFs guardados no relógio. Enviar um GIF novo cria a espécie e coloca um Pokémon dela no PC; enviar com um nome que já existe só troca o GIF. O tipo vale para todos os Pokémon da espécie.</p>
+    <div class="species" id="species"></div>
     <div class="msg" id="libMsg"></div>
-  </section>
-
-  <section>
-    <h2>ADICIONAR POKEMON</h2>
-    <p class="hint">Escolha um GIF. O painel reduz para 64×64 com fundo preto antes de enviar. Se já existir um com o mesmo nome, ele é substituído e mantém o nível.</p>
-    <div class="add">
+    <div class="row"><button id="addToggle" type="button">+ Adicionar GIF</button></div>
+    <div class="add" id="addBox" hidden style="margin-top:14px">
       <div class="prev" id="prev">Prévia do GIF</div>
       <div>
         <div class="fields">
           <label class="full">Arquivo GIF<input type="file" id="file" accept="image/gif"></label>
-          <label>Nome<input type="text" id="mName" maxlength="15" placeholder="ex.: raichu" autocomplete="off"></label>
+          <label>Nome da espécie<input type="text" id="mName" maxlength="15" placeholder="ex.: raichu" autocomplete="off"></label>
           <label>Tipo<select id="mType"></select></label>
           <label class="full check"><input type="checkbox" id="rmBg"> Tirar o fundo (usa a cor do canto da imagem)</label>
         </div>
@@ -126,17 +222,19 @@ button:disabled{opacity:.5;cursor:wait}
 
   <section>
     <h2>TAREFAS DO NOTION</h2>
-    <p class="hint">Tarefas ainda não finalizadas. O relógio busca de novo a cada 5 minutos e mostra uma por vez.</p>
+    <p class="hint">Tarefas ainda não finalizadas. O relógio busca de novo a cada 5 minutos e mostra uma por vez. Marcar uma tarefa como Finalizado dá +10 XP para o time.</p>
+    <div class="msg err" id="notionErr"></div>
     <ul class="tasks" id="tasks"></ul>
     <div class="row"><button id="refresh" type="button">Buscar agora</button><span class="msg" id="taskMsg"></span></div>
   </section>
 
   <section>
     <h2>CONFIGURACOES</h2>
-    <p class="hint">Campos de senha e token vazios mantêm o valor atual. Mudar o Wi-Fi reinicia o relógio.</p>
+    <p class="hint">Campos de senha e token vazios mantêm o valor atual. Mudar o Wi-Fi reinicia o relógio. A senha do painel (usuário <b>admin</b>) também protege a rede Relogio-Pokemon quando o relógio fica sem Wi-Fi. Se esquecer a senha, só regravando pelo cabo.</p>
     <form class="cfg" id="cfg">
       <label>Rede Wi-Fi<input type="text" name="ssid" id="cSsid" autocomplete="off"></label>
       <label>Senha do Wi-Fi<input type="password" name="pass" placeholder="(manter)" autocomplete="new-password"></label>
+      <label class="full">Senha do painel (8 caracteres ou mais)<input type="password" name="admin" id="cAdmin" placeholder="(manter)" autocomplete="new-password" minlength="8" maxlength="63"></label>
       <label class="full">Token do Notion<input type="password" name="token" id="cToken" placeholder="(manter)" autocomplete="off"></label>
       <label class="full">ID da base de tarefas<input type="text" name="ds" id="cDs" autocomplete="off"></label>
       <label class="full">ID da base de atividades<input type="text" name="act" id="cAct" autocomplete="off"></label>
@@ -150,7 +248,20 @@ button:disabled{opacity:.5;cursor:wait}
     </form>
   </section>
 
-  <div class="foot"><span id="fw"></span><span id="mem"></span><a href="/update">Atualizar firmware</a></div>
+  <section>
+    <h2>RECOMECAR JORNADA</h2>
+    <p class="hint">Apaga o PC, o time, as Pokébolas, as insígnias e a Pokédex. O painel sorteia um Pokémon inicial entre todos os 1025 (só primeiras formas, nunca uma evolução), busca o GIF animado e o tipo na PokeAPI e envia para o relógio. Wi-Fi, Notion e os GIFs que já estão no relógio continuam. Não dá para desfazer.</p>
+    <div class="add" id="starterPrev" hidden style="margin-top:10px"><div class="prev" id="starterImg"></div><div><div class="nm" id="starterName" style="font-family:var(--px);font-size:14px"></div><p class="hint" id="starterInfo" style="margin:6px 0 0"></p></div></div>
+    <div class="row"><button class="del" id="resetBtn" type="button">Recomeçar jornada</button><span class="msg" id="resetMsg"></span></div>
+  </section>
+
+  <section>
+    <h2>ATUALIZAR FIRMWARE</h2>
+    <p class="hint">Envie o arquivo <b>.bin.gz</b> (compactado). O .bin comum não cabe no espaço livre. O relógio reinicia sozinho no fim.</p>
+    <div class="row"><input type="file" id="fwFile" accept=".gz,.bin"><button id="fwSend" type="button">Atualizar</button><span class="msg" id="fwMsg"></span></div>
+  </section>
+
+  <div class="foot"><span id="fw"></span><span id="mem"></span></div>
 </div>
 
 <script type="module">
@@ -158,10 +269,14 @@ const TYPES=[["NOR","Normal"],["FOG","Fogo"],["AGU","Água"],["PLA","Planta"],["
 const $=id=>document.getElementById(id);
 let S=null;
 const msg=(el,t,kind)=>{el.textContent=t||"";el.className="msg"+(kind?" "+kind:"");};
-const post=async(url,body)=>{const r=await fetch(url,{method:"POST",body});let j={};try{j=await r.json()}catch(e){}if(!r.ok||j.ok===false)throw new Error(j.error||("Erro "+r.status));return j;};
+const post=async(url,body)=>{const r=await fetch(url,{method:"POST",body,headers:{"X-Relogio":"1"}});let j={};try{j=await r.json()}catch(e){}if(!r.ok||j.ok===false)throw new Error(j.error||("Erro "+r.status));return j;};
 const form=o=>{const f=new URLSearchParams();for(const k in o)f.append(k,o[k]);return f;};
 const typeOpts=sel=>TYPES.map(([v,l])=>`<option value="${v}"${v===sel?" selected":""}>${l}</option>`).join("");
-const gifUrl=id=>`/m/${id}.gif?v=${S?S.time:0}`;
+const gifUrl=sp=>`/m/${sp}.gif?v=${S?S.time:0}`;
+const TYPE_NAME=Object.fromEntries(TYPES);
+const monName=m=>m.nick||m.sp.toUpperCase();
+const fmtDate=c=>c?new Date(c*1000).toLocaleDateString("pt-BR",{day:"2-digit",month:"short",year:"numeric"}):"antes da v1.4";
+let box=0,filter="all",selUid=null;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 $("mType").innerHTML=typeOpts("NOR");
@@ -179,42 +294,231 @@ function render(){
   $("tRain").textContent=w.ok?w.rain+"%":"--";pct("bRain",w.rain);
   $("tTom").textContent=w.ok?Math.round(w.tmax1)+"°C":"--";pct("bTom",w.tmax1/40*100);
   $("tTasks").textContent=S.tasksOk?S.tasks.length:"--";pct("bTasks",S.tasks.length?100:0);
-  // time
-  const opts=["<option value=\"\">(vazio)</option>"].concat(S.mons.map(m=>`<option value="${esc(m.id)}">${esc(m.id)}</option>`)).join("");
-  $("slots").innerHTML=Array.from({length:6},(_,i)=>{const id=S.team[i]||"";return `<div class="slot"><span class="n">${String(i+1).padStart(2,"0")}</span>
-    <div class="gifbox">${id?`<img alt="" src="${gifUrl(id)}">`:""}</div><select data-slot="${i}" aria-label="Posição ${i+1}">${opts}</select></div>`}).join("");
-  document.querySelectorAll("[data-slot]").forEach(s=>{s.value=S.team[+s.dataset.slot]||"";s.onchange=()=>{const b=s.closest(".slot").querySelector(".gifbox");b.innerHTML=s.value?`<img alt="" src="${gifUrl(s.value)}">`:"";};});
-  // biblioteca
-  $("lib").innerHTML=S.mons.map(m=>`<div class="card"><div class="gifbox"><img alt="" src="${gifUrl(m.id)}" loading="lazy"></div>
-    <div class="info"><div class="nm">${esc(m.id.toUpperCase())}</div>${S.team.includes(m.id)?'<span class="on">NO TIME</span>':""}
-    <div class="lv"><span>LV ${m.lv}</span><span>${m.xp}/${m.need} XP</span></div><div class="bar"><i style="width:${m.xp/m.need*100}%"></i></div>
-    <select data-type="${esc(m.id)}" aria-label="Tipo de ${esc(m.id)}">${typeOpts(m.type)}</select>
-    <button class="del" type="button" data-del="${esc(m.id)}">Remover</button></div></div>`).join("");
-  document.querySelectorAll("[data-type]").forEach(s=>s.onchange=async()=>{try{await post("/api/settype",form({id:s.dataset.type,type:s.value}));msg($("libMsg"),"Tipo atualizado.","ok");}catch(e){msg($("libMsg"),e.message,"err");}});
-  document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{
-    if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Confirmar?";setTimeout(()=>{b.dataset.armed="";b.textContent="Remover"},3000);return;}
-    b.disabled=true;try{await post("/api/delete",form({id:b.dataset.del}));msg($("libMsg"),"Removido.","ok");await load();}catch(e){msg($("libMsg"),e.message,"err");b.disabled=false;}});
+  renderTeam();renderPC();renderDetail();renderSpecies();renderEnc();renderFocus();renderTrainer();
   // tarefas
   $("tasks").innerHTML=S.tasks.length?S.tasks.map(t=>`<li><span>${esc(t.name)}</span>${t.urgent?'<span class="u">URG</span>':""}</li>`).join(""):`<li><span>${S.tokenSet?(S.tasksOk?"Nenhuma tarefa aberta.":"Buscando…"):"Cole o token do Notion nas configurações."}</span></li>`;
   // config
   $("cSsid").value=S.ssid;$("cDs").value=S.ds;$("cAct").value=S.act||"";$("cCity").value=S.city;$("cBright").value=S.bright;
   $("cLat").value=S.lat;$("cLon").value=S.lon;$("cPurple").value=S.purple?"1":"0";$("cBlinv").value=S.blinv?"1":"0";
   $("cToken").placeholder=S.tokenSet?"(manter o atual)":"ntn_...";
+  $("cAdmin").placeholder=S.adminSet?"(manter a atual)":"(sem senha: crie uma)";
+  $("warnPass").hidden=!!S.adminSet;
+  $("notionErr").textContent=S.notionErr||"";
   document.documentElement.style.setProperty("--acc",S.purple?"#b57cff":"#18ce73");
   document.documentElement.style.setProperty("--trk",S.purple?"#2a2148":"#20244a");
   $("fw").textContent="Firmware "+S.fw;
   $("mem").textContent=`Espaço: ${Math.round(S.fsUsed/1024)} de ${Math.round(S.fsTotal/1024)} KB`;
 }
 
-$("saveTeam").onclick=async()=>{
-  const ids=[...document.querySelectorAll("[data-slot]")].map(s=>s.value).filter(Boolean);
-  if(!ids.length)return msg($("teamMsg"),"Escolha pelo menos um Pokémon.","err");
-  if(new Set(ids).size!==ids.length)return msg($("teamMsg"),"O mesmo Pokémon aparece duas vezes.","err");
-  try{await post("/api/team",form({ids:ids.join(",")}));msg($("teamMsg"),"Time salvo.","ok");await load();}catch(e){msg($("teamMsg"),e.message,"err");}
+// ---------- time, PC e espécies ----------
+const byUid=u=>S.mons.find(m=>m.u===u);
+function renderTeam(){
+  $("slots").innerHTML=Array.from({length:6},(_,i)=>{const m=byUid(S.team[i]);
+    return m?`<button class="slot${m.u===selUid?" on":""}" type="button" data-pick="${m.u}"><span class="n">${String(i+1).padStart(2,"0")}</span><div class="gifbox"><img alt="" src="${gifUrl(m.sp)}"></div><span class="n">${esc(monName(m))}</span></button>`
+     :`<div class="slot empty">+</div>`}).join("");
+  document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{const m=byUid(+b.dataset.pick);box=m.box;selUid=m.u;renderAll();$("detail").scrollIntoView({behavior:"smooth",block:"nearest"});});
+}
+const FILTERS=[["all","TODOS"],["team","NO TIME"],["level","MAIOR NIVEL"],["recent","RECENTES"]];
+function pcList(){
+  let l=S.mons.filter(m=>m.box===box);
+  if(filter==="team")l=l.filter(m=>S.team.includes(m.u));
+  if(filter==="level")l=[...l].sort((a,b)=>b.lv-a.lv||b.xp-a.xp);
+  if(filter==="recent")l=[...l].sort((a,b)=>b.caught-a.caught||b.u-a.u);
+  return l;
+}
+function renderPC(){
+  $("pcTotal").textContent=`${S.mons.length}/${S.maxMons} POKEMON`;
+  $("boxName").textContent=`CAIXA ${box+1}`;
+  $("boxCount").textContent=`${S.mons.filter(m=>m.box===box).length}/${S.boxSize}`;
+  $("boxPrev").disabled=box===0;$("boxNext").disabled=box>=S.boxes-1;
+  $("filters").innerHTML=FILTERS.map(([k,l])=>`<button class="chip${k===filter?" on":""}" type="button" aria-pressed="${k===filter}" data-f="${k}">${l}</button>`).join("");
+  document.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{filter=b.dataset.f;renderPC();});
+  const l=pcList();
+  $("grid").innerHTML=l.length?l.map(m=>`<button class="mon${m.u===selUid?" sel":""}" type="button" data-uid="${m.u}">
+    <div class="gifbox">${S.team.includes(m.u)?'<span class="tag">TIME</span>':""}<img alt="" src="${gifUrl(m.sp)}" loading="lazy"></div>
+    <span class="nm">${esc(monName(m))}</span><span class="lv"><span>${m.type}</span><span>LV ${m.lv}</span></span>
+    <div class="bar"><i style="width:${m.xp/m.need*100}%"></i></div></button>`).join(""):`<p class="hint" style="margin:0">Nenhum Pokémon aqui.</p>`;
+  document.querySelectorAll("[data-uid]").forEach(b=>b.onclick=()=>{selUid=+b.dataset.uid;renderAll();});
+}
+function renderDetail(){
+  const m=selUid!=null&&byUid(selUid);const d=$("detail");
+  if(!m){d.hidden=true;selUid=null;return;}
+  d.hidden=false;
+  const pos=S.team.indexOf(m.u),other=S.boxes>1?(m.box+1)%S.boxes:-1;
+  d.innerHTML=`<h2>${esc(monName(m))}<span class="sp"></span><small>CAIXA ${m.box+1}</small></h2>
+    <div class="det"><div class="gifbox"><img alt="" src="${gifUrl(m.sp)}"></div>
+    <dl><dt>Espécie</dt><dd>${esc(m.sp[0].toUpperCase()+m.sp.slice(1))} · ${TYPE_NAME[m.type]||m.type}</dd>
+    <dt>Nível</dt><dd>${m.lv} · ${m.xp}/${m.need} XP</dd><dt>XP total</dt><dd>${m.total}</dd>
+    <dt>Capturado</dt><dd>${fmtDate(m.caught)}</dd><dt>No time</dt><dd>${pos>=0?"sim, posição "+(pos+1):"não"}</dd></dl></div>
+    <div class="row">${pos>=0?'<button class="pri" data-a="out">Tirar do time</button>':'<button class="pri" data-a="in">Colocar no time</button>'}
+      ${pos>0?'<button data-a="up" aria-label="Mover para antes no time">◀ Antes</button>':""}${pos>=0&&pos<S.team.length-1?'<button data-a="down" aria-label="Mover para depois no time">Depois ▶</button>':""}
+      <button data-a="nick">Apelido</button>${other>=0?`<button data-a="box">Mover para caixa ${other+1}</button>`:""}<button class="del" data-a="rel">Soltar</button></div>
+    <div class="nickrow" hidden><input type="text" maxlength="11" placeholder="${esc(m.sp.toUpperCase())}" value="${esc(m.nick)}" aria-label="Apelido"><button class="pri" data-a="nickSave">Salvar</button></div>
+    <div class="msg" id="detMsg"></div>
+    <p class="small">Soltar pede confirmação e apaga só este Pokémon. A espécie (GIF) continua no relógio. Apelido vazio volta para o nome da espécie.</p>`;
+  const dm=$("detMsg");
+  const team=async ids=>{try{await post("/api/team",form({ids:ids.join(",")}));await load();}catch(e){msg(dm,e.message,"err");}};
+  d.querySelectorAll("[data-a]").forEach(b=>b.onclick=async()=>{
+    const a=b.dataset.a,t=[...S.team];
+    if(a==="in"){if(t.length>=6)return msg(dm,"O time já tem 6. Tire alguém antes.","err");t.push(m.u);return team(t);}
+    if(a==="out"){if(t.length<=1)return msg(dm,"O time precisa de pelo menos um Pokémon.","err");return team(t.filter(u=>u!==m.u));}
+    if(a==="up"||a==="down"){const j=a==="up"?pos-1:pos+1;[t[pos],t[j]]=[t[j],t[pos]];return team(t);}
+    if(a==="nick"){const r=d.querySelector(".nickrow");r.hidden=!r.hidden;if(!r.hidden)r.querySelector("input").focus();return;}
+    if(a==="nickSave"){try{await post("/api/nick",form({uid:m.u,nick:d.querySelector(".nickrow input").value}));await load();}catch(e){msg(dm,e.message,"err");}return;}
+    if(a==="box"){try{await post("/api/box",form({uid:m.u,box:other}));box=other;await load();}catch(e){msg(dm,e.message,"err");}return;}
+    if(a==="rel"){
+      if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Confirmar soltar?";setTimeout(()=>{if(b.isConnected){b.dataset.armed="";b.textContent="Soltar";}},3000);return;}
+      b.disabled=true;try{await post("/api/release",form({uid:m.u}));selUid=null;await load();}catch(e){msg(dm,e.message,"err");b.disabled=false;}
+    }
+  });
+}
+function renderSpecies(){
+  $("spTotal").textContent=`${S.species.length}/${S.maxSpecies}`;
+  $("species").innerHTML=S.species.map(sp=>`<div class="spc"><div class="gifbox"><img alt="" src="${gifUrl(sp.id)}" loading="lazy"></div>
+    <div class="i"><span>${esc(sp.id.toUpperCase())}</span><small>${sp.use} NO PC</small>
+    <select data-type="${esc(sp.id)}" aria-label="Tipo de ${esc(sp.id)}">${typeOpts(sp.type)}</select>
+    ${sp.use?"":`<button class="del" type="button" data-spdel="${esc(sp.id)}">Apagar GIF</button>`}</div></div>`).join("");
+  document.querySelectorAll("[data-type]").forEach(s=>s.onchange=async()=>{try{await post("/api/settype",form({id:s.dataset.type,type:s.value}));msg($("libMsg"),"Tipo atualizado.","ok");await load();}catch(e){msg($("libMsg"),e.message,"err");}});
+  document.querySelectorAll("[data-spdel]").forEach(b=>b.onclick=async()=>{
+    if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Confirmar?";setTimeout(()=>{if(b.isConnected){b.dataset.armed="";b.textContent="Apagar GIF";}},3000);return;}
+    b.disabled=true;try{await post("/api/species/delete",form({id:b.dataset.spdel}));msg($("libMsg"),"GIF apagado.","ok");await load();}catch(e){msg($("libMsg"),e.message,"err");b.disabled=false;}});
+}
+function renderAll(){renderTeam();renderPC();renderDetail();}
+
+// ---------- encontro ----------
+const SRC=["apareceu de surpresa","apareceu depois de uma tarefa","foi vencido no foco"];
+function renderEnc(){
+  const e=S.enc;$("encSec").hidden=!e.active;if(!e.active)return;
+  $("encImg").src=gifUrl(e.sp);
+  $("encName").textContent=`${e.sp.toUpperCase()} · LV ${e.lv}`;
+  const left=Math.max(0,Math.ceil((e.until-S.time)/60));
+  $("encLeft").textContent=`VAI EMBORA EM ${left} MIN`;
+  $("encInfo").textContent=`${TYPE_NAME[e.type]||e.type}, ${SRC[e.src]||""}. Chance de captura: ${e.chance}%. Você tem ${S.trainer.balls} Pokébola${S.trainer.balls===1?"":"s"}.`;
+  $("encCatch").disabled=!S.trainer.balls;
+}
+$("encCatch").onclick=async()=>{
+  $("encCatch").disabled=true;msg($("encMsg"),"Jogando…");
+  try{const j=await post("/api/encounter/catch",form({}));
+    if(j.result===1){selUid=j.uid;msg($("encMsg"),"");msg($("focusMsg"),`${j.name} foi para o PC!`,"ok");}
+    else msg($("encMsg"),j.result===0?"Escapou da Pokébola! Tente de novo.":`${j.name} fugiu.`,j.result===0?"err":"");
+    await load();
+  }catch(e){msg($("encMsg"),e.message,"err");$("encCatch").disabled=false;}
 };
+$("encRun").onclick=async()=>{try{await post("/api/encounter/run",form({}));msg($("encMsg"),"");await load();}catch(e){msg($("encMsg"),e.message,"err");}};
+
+// ---------- foco ----------
+let dur=25,focusEnd=0,focusTimer=null;
+const DURS=[15,25,50,90];
+function onScreen(){const h=new Date(S.time*1000).getHours();return S.team.length?byUid(S.team[h%S.team.length]):null;}
+function renderFocus(){
+  const f=S.focus;$("focusIdle").hidden=f.active;$("focusRun").hidden=!f.active;
+  $("focusTag").textContent=f.active?(f.gym>=0?"GINASIO "+(TYPE_NAME[S.gyms[f.gym].type]||"").toUpperCase():"EM BATALHA"):`SEQUENCIA ${S.trainer.streak} DIA${S.trainer.streak===1?"":"S"}`;
+  if(!f.active){
+    const m=onScreen();
+    $("focusHint").textContent=m?`${monName(m)} (na tela agora) entra em batalha contra um Pokémon selvagem. Terminar dá 1 XP por minuto + 10 e uma Pokébola, e o adversário fica esperando captura.`:"Monte um time para começar.";
+    $("durs").innerHTML=DURS.map(d=>`<button class="chip${d===dur?" on":""}" type="button" data-d="${d}">${d} MIN</button>`).join("")+`<input type="number" id="durIn" min="5" max="120" value="${dur}" aria-label="Minutos">`;
+    document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{dur=+b.dataset.d;renderFocus();});
+    $("durIn").onchange=e=>{dur=Math.max(5,Math.min(120,+e.target.value||25));renderFocus();};
+    clearInterval(focusTimer);focusTimer=null;return;
+  }
+  const own=byUid(f.uid);
+  $("foeImg").src=gifUrl(f.foe);$("ownImg").src=own?gifUrl(own.sp):"";
+  $("foeName").textContent=f.gym>=0?`LIDER: ${f.foe.toUpperCase()}`:`${f.foe.toUpperCase()} SELVAGEM`;
+  $("foeLv").textContent=`LV ${f.foeLv}`;
+  $("ownName").textContent=own?monName(own):"";
+  $("ownInfo").textContent=own?`LV ${own.lv} · vitória: +${f.xp} XP`:"";
+  focusEnd=Date.now()+f.remaining*1000;
+  const tick=()=>{const r=Math.max(0,Math.round((focusEnd-Date.now())/1000));
+    $("focusCount").textContent=`${String(Math.floor(r/60)).padStart(2,"0")}:${String(r%60).padStart(2,"0")}`;
+    $("foeHp").style.width=(r/(f.minutes*60)*100)+"%";
+    if(r===0){clearInterval(focusTimer);focusTimer=null;setTimeout(load,2500);}};
+  tick();clearInterval(focusTimer);focusTimer=setInterval(tick,1000);
+}
+async function startFocus(params,el){
+  try{await post("/api/focus/start",form(params));msg(el,"");await load();$("focusSec").scrollIntoView({behavior:"smooth",block:"start"});}catch(e){msg(el,e.message,"err");}
+}
+$("focusGo").onclick=()=>startFocus({min:dur},$("focusMsg"));
+$("focusQuit").onclick=async()=>{const b=$("focusQuit");
+  if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Confirmar desistir?";setTimeout(()=>{b.dataset.armed="";b.textContent="Desistir";},3000);return;}
+  b.dataset.armed="";b.textContent="Desistir";
+  try{await post("/api/focus/stop",form({}));await load();}catch(e){msg($("focusRunMsg"),e.message,"err");}};
+
+// ---------- treinador e ginásios ----------
+function renderTrainer(){
+  const t=S.trainer,seen=S.species.filter(s=>s.d&1).length,caught=S.species.filter(s=>s.d&2).length;
+  const st=[["POKEBOLAS",t.balls,"ganhe com tarefas e focos"],["FOCOS",t.focusDone,`${t.focusMin} min no total`],["SEQUENCIA",`${t.streak} d`,`melhor: ${t.bestStreak} dias`],
+    ["POKEDEX",`${caught}/${S.species.length}`,`${seen} vistos`],["CAPTURAS",t.caught,"Pokémon selvagens"],["TAREFAS",t.tasksDone,"concluídas"]];
+  $("stats").innerHTML=st.map(([a,b,c])=>`<div class="stat"><span>${a}</span><b>${b}</b><span>${c}</span></div>`).join("");
+  $("gymMin").textContent=S.gymMinutes;
+  $("badges").innerHTML=S.gyms.map(g=>`<div class="badge${g.won?" won":""}" title="${TYPE_NAME[g.type]}">${g.type}</div>`).join("");
+  $("gyms").innerHTML=S.gyms.map((g,i)=>`<li><span class="g">${i+1}. ${(TYPE_NAME[g.type]||g.type).toUpperCase()}</span>
+    <span class="r">Nível ${g.minLv} no time · ${g.minFocus} focos${g.won?"":g.open?"":" — "+esc(g.why)}</span>
+    ${g.won?'<span class="ok">INSIGNIA</span>':g.open&&!S.focus.active?`<button class="pri" type="button" data-gym="${i}">Desafiar</button>`:""}</li>`).join("");
+  document.querySelectorAll("[data-gym]").forEach(b=>b.onclick=()=>startFocus({gym:b.dataset.gym},$("gymMsg")));
+}
+$("boxPrev").onclick=()=>{if(box>0){box--;renderPC();}};
+$("boxNext").onclick=()=>{if(box<S.boxes-1){box++;renderPC();}};
+$("addToggle").onclick=()=>{const a=$("addBox");a.hidden=!a.hidden;$("addToggle").textContent=a.hidden?"+ Adicionar GIF":"Fechar";};
 $("refresh").onclick=async()=>{try{await post("/api/refresh",form({}));msg($("taskMsg"),"Buscando. Atualize a página em alguns segundos.","ok");setTimeout(load,6000);}catch(e){msg($("taskMsg"),e.message,"err");}};
 $("cfg").onsubmit=async ev=>{ev.preventDefault();const fd=new FormData(ev.target);const f=new URLSearchParams();for(const[k,v]of fd)f.append(k,v);
-  try{await post("/api/config",f);msg($("cfgMsg"),"Salvo.","ok");ev.target.pass.value="";ev.target.token.value="";setTimeout(load,800);}catch(e){msg($("cfgMsg"),e.message,"err");}};
+  const newAdmin=ev.target.admin.value;
+  if(newAdmin&&newAdmin.length<8)return msg($("cfgMsg"),"A senha do painel precisa ter 8 caracteres ou mais.","err");
+  try{await post("/api/config",f);ev.target.pass.value="";ev.target.token.value="";ev.target.admin.value="";
+    if(newAdmin){msg($("cfgMsg"),"Senha salva. Recarregue a página e entre com o usuário admin e a nova senha.","ok");return;}
+    msg($("cfgMsg"),"Salvo.","ok");setTimeout(load,800);}catch(e){msg($("cfgMsg"),e.message,"err");}};
+
+// ---------- Pokémon inicial: sorteado entre todos, GIF da PokeAPI ----------
+const MAX_DEX=1025;
+// 18 tipos dos jogos -> 8 tipos do relógio (o primeiro tipo que tiver correspondente vale)
+const TYPE_MAP={fire:"FOG",water:"AGU",grass:"PLA",bug:"PLA",electric:"ELE",ghost:"FAN",dark:"FAN",psychic:"PSI",fairy:"PSI",ice:"GEL"};
+// Regra do inicial: nunca uma evolução (só quem não evolui de nenhum outro: Bulbasaur sim, Ivysaur não).
+async function randomPokemon(){
+  for(let tries=0;tries<25;tries++){
+    const n=1+Math.floor(Math.random()*MAX_DEX);
+    try{
+      const rs=await fetch(`https://pokeapi.co/api/v2/pokemon-species/${n}`);if(!rs.ok)continue;
+      if((await rs.json()).evolves_from_species)continue;  // é evolução: sorteia de novo
+      const r=await fetch(`https://pokeapi.co/api/v2/pokemon/${n}`);if(!r.ok)continue;
+      const p=await r.json();const sp=p.sprites||{};
+      const url=sp.other?.showdown?.front_default||sp.versions?.["generation-v"]?.["black-white"]?.animated?.front_default;
+      if(!url)continue;
+      const g=await fetch(url);if(!g.ok)continue;
+      const blob=await g.blob();
+      const types=[...p.types].sort((a,b)=>a.slot-b.slot).map(t=>t.type.name);
+      const type=types.map(t=>TYPE_MAP[t]).find(Boolean)||"NOR";
+      let id=(p.species?.name||p.name).toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,15).replace(/-+$/,"");
+      return {n,id,type,types,blob};
+    }catch(e){}
+  }
+  throw new Error("Não consegui buscar um Pokémon na PokeAPI agora. Confira a internet e tente de novo.");
+}
+$("resetBtn").onclick=async()=>{const b=$("resetBtn"),m=$("resetMsg");
+  if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Confirmar: apagar tudo e sortear?";setTimeout(()=>{b.dataset.armed="";b.textContent="Recomeçar jornada";},4000);return;}
+  b.dataset.armed="";b.textContent="Recomeçar jornada";b.disabled=true;
+  try{
+    msg(m,`Sorteando entre ${MAX_DEX} Pokémon…`);
+    const p=await randomPokemon();
+    msg(m,`Saiu ${p.id.toUpperCase()} (nº ${p.n})! Preparando o GIF…`);
+    const gif=await convert(p.blob,false);
+    if(gif.size>160000)throw new Error("O GIF ficou grande demais. Tente de novo.");
+    $("starterPrev").hidden=false;$("starterImg").innerHTML=`<img alt="" src="${URL.createObjectURL(gif)}">`;
+    $("starterName").textContent=`${p.id.toUpperCase()} · Nº ${p.n}`;
+    $("starterInfo").textContent=`Tipos: ${p.types.join(", ")} → no relógio: ${TYPE_NAME[p.type]}.`;
+    msg(m,"Enviando para o relógio…");
+    const fd=new FormData();fd.append("file",gif,p.id+".gif");
+    await post(`/api/upload?id=${encodeURIComponent(p.id)}&type=${p.type}`,fd);
+    const j=await post("/api/reset",form({confirm:"RECOMECAR",sp:p.id}));
+    selUid=j.uid;box=0;msg(m,`Jornada recomeçada! Seu inicial é ${j.sp.toUpperCase()}.`,"ok");await load();
+  }catch(e){msg(m,e.message,"err");}
+  b.disabled=false;};
+$("fwSend").onclick=async()=>{
+  const f=$("fwFile").files[0];if(!f)return msg($("fwMsg"),"Escolha o arquivo.","err");
+  if(!/\.bin(\.gz)?$/i.test(f.name))return msg($("fwMsg"),"Use o arquivo .bin.gz do firmware.","err");
+  const fd=new FormData();fd.append("firmware",f,f.name);
+  $("fwSend").disabled=true;msg($("fwMsg"),"Enviando… não desligue o relógio.");
+  try{await post("/api/ota",fd);msg($("fwMsg"),"Atualizado. Reiniciando; a página recarrega em 20 segundos.","ok");setTimeout(()=>location.reload(),20000);}
+  catch(e){msg($("fwMsg"),e.message,"err");$("fwSend").disabled=false;}
+};
 
 // ---------- conversão do GIF para 64x64 ----------
 let converted=null;
@@ -276,13 +580,14 @@ async function prepare(){
 $("file").onchange=prepare;$("rmBg").onchange=prepare;
 $("upload").onclick=async()=>{
   const id=$("mName").value.trim().toLowerCase();
-  if(!/^[a-z0-9-]{1,15}$/.test(id))return msg($("upMsg"),"Nome: só letras minúsculas, números e hífen, até 15.","err");
+  if(!/^[a-z0-9-]{1,15}$/.test(id))return msg($("upMsg"),"Nome da espécie: só letras minúsculas, números e hífen, até 15.","err");
   if(!converted)return;
   if(converted.size>160000)return msg($("upMsg"),"O GIF ficou grande demais. Tente um com menos quadros.","err");
   const fd=new FormData();fd.append("file",converted,id+".gif");
   $("upload").disabled=true;msg($("upMsg"),"Enviando…");
-  try{await post(`/api/upload?id=${encodeURIComponent(id)}&type=${$("mType").value}`,fd);
-    msg($("upMsg"),"Adicionado. Coloque no time para aparecer na tela.","ok");$("file").value="";$("mName").value="";$("prev").textContent="Prévia do GIF";converted=null;await load();
+  try{const j=await post(`/api/upload?id=${encodeURIComponent(id)}&type=${$("mType").value}`,fd);
+    if(j.uid)selUid=j.uid;
+    msg($("upMsg"),j.isNew?(j.pcFull?"Espécie criada, mas o PC está cheio: nenhum Pokémon novo.":"Espécie criada. Um "+id.toUpperCase()+" foi para o PC."):"GIF de "+id.toUpperCase()+" atualizado.",j.pcFull?"err":"ok");$("file").value="";$("mName").value="";$("prev").textContent="Prévia do GIF";converted=null;await load();
   }catch(e){msg($("upMsg"),e.message,"err");$("upload").disabled=false;}
 };
 
