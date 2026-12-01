@@ -125,6 +125,8 @@ static void handleState() {
   d["maxBlock"] = ESP.getMaxFreeBlockSize();
   d["reset"] = ESP.getResetReason();
   d["uptime"] = millis() / 1000;
+  d["gif"] = uiGifOk();
+  d["gifFails"] = uiGifFails();
   FSInfo fi; LittleFS.info(fi);
   d["fsUsed"] = fi.usedBytes; d["fsTotal"] = fi.totalBytes;
   JsonObject w = d["wx"].to<JsonObject>();
@@ -382,10 +384,14 @@ static void handleCatch() {
 }
 
 // Recomeçar a jornada. Pede confirm=RECOMECAR para não acontecer por engano.
+// sp (opcional) = espécie do inicial; o painel sorteia entre todos os Pokémon, envia o GIF
+// e passa o nome aqui. Sem sp, sorteia entre as espécies que já estão no relógio.
 static void handleReset() {
   if (server.arg("confirm") != "RECOMECAR") return sendErr(F("Confirmação ausente"));
+  String sp = server.arg("sp");
+  if (sp.length() && !findSpecies(sp.c_str())) return sendErr(F("Essa espécie não está no relógio"));
   uiPauseGif();
-  Mon* m = resetJourney();
+  Mon* m = resetJourney(sp.length() ? sp.c_str() : nullptr);
   if (!m) return sendErr(F("Nenhuma espécie no relógio"));
   JsonDocument d; d["ok"] = true; d["uid"] = m->uid; d["sp"] = m->sp;
   sendJson(d);

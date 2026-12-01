@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <TFT_eSPI.h>
 
-#define FW_VERSION "1.5.4"
+#define FW_VERSION "1.6.0"
 #define MAX_TASKS 24
 #define MAX_TEAM 6
 #define MAX_SPECIES 30  // GIFs diferentes guardados no relógio
@@ -171,7 +171,7 @@ void questTick();                          // chamar sempre no loop
 void saveTrainer();
 bool focusStart(int minutes, int gym, String& err);
 void focusStop();                          // desistir: o Pokémon desmaia
-Mon* resetJourney();                       // recomeça do zero com um inicial sorteado
+Mon* resetJourney(const char* sp);         // recomeça do zero; sp = inicial (nullptr = sorteia entre as espécies)
 uint32_t focusRemaining();                 // segundos
 int focusRewardXp();
 void onTasksDone(int n);                   // Pokébolas e chance de encontro
@@ -189,6 +189,8 @@ uint16_t teamMaxLv();
 void uiInit();
 void uiRefreshData();
 void uiStarter(const Mon* m);   // apresenta o Pokémon inicial
+bool uiGifOk();
+uint16_t uiGifFails();
 void uiSetBacklight();
 void uiMessage(const String& l1, const String& l2, const String& l3);
 void uiDrawAll();

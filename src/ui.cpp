@@ -1,6 +1,7 @@
 // Telas do relógio (240x240):
-//  - Home (layout "Home A" do Figma). Com um Pokémon selvagem por perto, ele aparece no lugar
-//    do Pokémon do time e a caixa de tarefa vira o aviso de captura.
+//  - Home: três páginas que se revezam (HORA, CLIMA, TAREFAS). O GIF do Pokémon, o tipo/LV e o
+//    rodapé ficam fixos em todas. Com um Pokémon selvagem por perto, ele aparece no lugar do
+//    Pokémon do time e a faixa de baixo vira o aviso de captura.
 //  - Batalha: durante o foco. Adversário no alto (imagem parada), seu Pokémon embaixo (animado),
 //    tempo restante grande e a vida do adversário caindo com o tempo.
 //  - Cartão de treinador: 15 s a cada hora, no minuto 30 (insígnias e números da jornada).
@@ -74,8 +75,13 @@ static AnimatedGIF* gif = nullptr;
 static File gfile;
 static int gifX = 166, gifY = 54;
 static uint32_t nextFrameAt = 0;
-static String gifKey;   // espécie@posição do GIF animado aberto
-static String homeKey;  // o que a home quer mostrar (evita reabrir um GIF que falhou)
+// Tamanho fixo de propósito: um String criado logo depois de fechar o GIF caía no buraco de
+// ~24 KB que ele deixa, e o GIF não cabia mais de volta (sumia até reiniciar).
+static char gifKey[24] = "";   // espécie@posição do GIF animado aberto
+static char homeKey[16] = "";  // o que a home quer mostrar (evita reabrir um GIF que falhou)
+static uint16_t gifFails = 0;
+bool uiGifOk() { return gif != nullptr; }
+uint16_t uiGifFails() { return gifFails; }
 
 static void* gOpen(const char* fname, int32_t* size) {
   gfile = LittleFS.open(fname, "r");
@@ -125,19 +131,19 @@ static void gDraw(GIFDRAW* d) {
 
 void uiPauseGif() {
   if (gif) { gif->close(); delete gif; gif = nullptr; }
-  gifKey = "";
+  gifKey[0] = 0;
 }
 
 static AnimatedGIF* gifOpenAt(const char* sp, int bx, int by) {
   tft.fillRect(bx, by, 64, 64, C_B);
   if (!sp || !sp[0]) return nullptr;
   // sem memória contínua suficiente: fica sem GIF em vez de reiniciar o relógio
-  if (ESP.getMaxFreeBlockSize() < sizeof(AnimatedGIF) + 512) return nullptr;
+  if (ESP.getMaxFreeBlockSize() < sizeof(AnimatedGIF) + 64) { gifFails++; return nullptr; }
   AnimatedGIF* g = new (std::nothrow) AnimatedGIF();
-  if (!g) return nullptr;
+  if (!g) { gifFails++; return nullptr; }
   g->begin(GIF_PALETTE_RGB565_LE);
   String p = monPath(sp);
-  if (!g->open(p.c_str(), gOpen, gClose, gRead, gSeek, gDraw)) { delete g; return nullptr; }
+  if (!g->open(p.c_str(), gOpen, gClose, gRead, gSeek, gDraw)) { delete g; gifFails++; return nullptr; }
   int cw = min(64, g->getCanvasWidth()), ch = min(64, g->getCanvasHeight());
   gifX = bx + (64 - cw) / 2;
   gifY = by + (64 - ch);
@@ -148,7 +154,7 @@ static AnimatedGIF* gifOpenAt(const char* sp, int bx, int by) {
 static void openGifAt(const char* sp, int bx, int by) {
   uiPauseGif();
   gif = gifOpenAt(sp, bx, by);
-  if (gif) gifKey = String(sp) + "@" + bx + "," + by;
+  if (gif) snprintf(gifKey, sizeof(gifKey), "%s@%d,%d", sp, bx, by);
   nextFrameAt = 0;
 }
 
@@ -176,7 +182,7 @@ static int wantMode() {
   if (cardUntil && (int32_t)(millis() - cardUntil) < 0) return M_CARD;
   return M_HOME;
 }
-static int toastY() { return mode == M_BATTLE ? 196 : 182; }
+static int toastY() { return mode == M_BATTLE ? 196 : 192; }
 
 static void drawHeaderBase(const String& left, uint16_t color) {
   tft.fillRect(0, 0, 240, 16, C_B);
@@ -200,7 +206,15 @@ static void drawFooter(const Mon* m) {
   txt(234, 229, ip, C_LAV, C_B, 1, TR_DATUM);
 }
 
-// =================== HOME ===================
+// =================== HOME (páginas) ===================
+// O GIF (166,54), o tipo/LV e o rodapé ficam fixos; só o conteúdo muda. Embaixo, a faixa mostra
+// as páginas e o tempo de cada uma (ou o aviso de Pokémon selvagem).
+enum { P_HORA, P_CLIMA, P_TAREFAS, P_COUNT };
+static const char* PAGE_NAME[P_COUNT] = {"HORA", "CLIMA", "TAREFAS"};
+static const uint16_t PAGE_SECS[P_COUNT] = {20, 10, 12};
+static int page = P_HORA;
+static uint32_t pageSince = 0;
+
 static void drawHeader(const struct tm& t) {
   if (!timeValid()) drawHeaderBase("SINCRONIZANDO", C_GRY);
   else if (enc.active) drawHeaderBase(String("! ENCONTRO  PB ") + trainer.balls, C_ACC);
@@ -208,46 +222,11 @@ static void drawHeader(const struct tm& t) {
   else drawHeaderBase(String("PC ") + monCount, C_W);
 }
 
-static void tab(int i, const char* label, const String& val, float frac) {
-  int x = i * 60;
-  tft.fillRect(x + 1, 17, 59, 32, C_B);
-  txt(x + 5, 21, label, C_LAV);
-  txt(x + 5, 32, val, C_W);
-  int d = val.indexOf('`');  // marcador do símbolo de grau
-  if (d >= 0) { tft.fillRect(x + 5 + d * 6, 32, 6, 8, C_B); tft.drawCircle(x + 7 + d * 6, 33, 1, C_W); }
-  bar(x + 5, 44, 50, 2, frac);
-}
-
-static String deg(float v) { return String((int)roundf(v)) + "`C"; }
-
-static void drawTabs(int taskIdx) {
-  tft.drawFastHLine(0, 49, 240, C_SEP);
-  for (int i = 1; i < 4; i++) tft.drawFastVLine(i * 60, 17, 32, C_SEP);
-  tab(0, "TEMP", wx.ok ? deg(wx.temp) : "--", wx.ok ? wx.temp / 40.0f : 0);
-  tab(1, "CHUVA", wx.ok ? String(wx.rain0) + "%" : "--", wx.ok ? wx.rain0 / 100.0f : 0);
-  tab(2, "AMANHA", wx.ok ? deg(wx.tMax1) : "--", wx.ok ? wx.tMax1 / 40.0f : 0);
-  if (taskCount) tab(3, "TAREFAS", String(taskIdx + 1) + "/" + taskCount, (taskIdx + 1) / (float)taskCount);
-  else tab(3, "TAREFAS", tasksOk ? "0" : "--", 0);
-}
-
-static void drawTime(const struct tm& t) {
-  tft.fillRect(8, 56, 156, 44, C_B);
-  char buf[8];
-  if (timeValid()) snprintf(buf, sizeof(buf), "%02d:%02d", t.tm_hour, t.tm_min);
-  else strcpy(buf, "--:--");
-  txt(10, 58, buf, C_W, C_B, 5);
-  tft.fillRect(8, 104, 156, 10, C_B);
-  if (timeValid()) txt(12, 106, DOWL[t.tm_wday], C_LAV);
-}
-
-// "27 NOV" em tamanho 3 (24 px), mês na cor de destaque; ano pequeno embaixo.
-static void drawDate(const struct tm& t) {
-  tft.fillRect(8, 122, 152, 38, C_B);
-  if (!timeValid()) return;
-  char d[4]; snprintf(d, sizeof(d), "%02d ", t.tm_mday);
-  txt(10, 124, d, C_W, C_B, 3);
-  txt(10 + 3 * 18, 124, MON[t.tm_mon], C_ACC, C_B, 3);
-  txt(12, 150, String(t.tm_year + 1900), C_GRY);
+// Texto pequeno em que "`" vira o símbolo de grau.
+static void txtDeg(int x, int y, const String& s, uint16_t fg) {
+  txt(x, y, s, fg);
+  for (int i = 0; i < (int)s.length(); i++)
+    if (s[i] == '`') { tft.fillRect(x + i * 6, y, 6, 8, C_B); tft.drawCircle(x + 2 + i * 6, y + 1, 1, fg); }
 }
 
 static void drawLv(const Mon* m) {
@@ -264,69 +243,183 @@ static void drawLv(const Mon* m) {
   bar(166, 130, 64, 2, (float)m->xp / needXp(m->lv));
 }
 
-static void drawTaskBox(int idx) {
-  tft.fillRect(8, 182, 224, 30, C_B);
-  tft.drawRect(8, 182, 224, 30, C_SEP);
-  if (!taskCount) {
-    txt(120, 193, tasksOk ? "NENHUMA TAREFA" : (cfg.token.length() ? "BUSCANDO TAREFAS" : "CONFIGURE O NOTION"), C_GRY, C_B, 1, TC_DATUM);
-    return;
-  }
-  const Task& tk = tasks[idx];
-  String k = String(idx + 1) + "/" + taskCount;
-  txt(14, 193, k, C_GRY);
-  int x0 = 14 + (k.length() + 1) * 6;
-  const char* tag = tk.urgent ? "URG" : "FAZER";
-  int tagW = strlen(tag) * 6;
-  if (tk.urgent) { tft.fillRect(226 - tagW - 2, 191, tagW + 4, 11, C_ACC); txt(226, 193, tag, C_B, C_ACC, 1, TR_DATUM); }
-  else txt(226, 193, tag, C_LAV, C_B, 1, TR_DATUM);
-  int maxc = (226 - tagW - 8 - x0) / 6;
-  String n = tk.name;
-  if ((int)n.length() <= maxc) { txt(x0, 193, n, C_W); return; }
-  int cut = n.lastIndexOf(' ', maxc);
-  if (cut <= 0) cut = maxc;
-  String l1 = n.substring(0, cut), l2 = n.substring(cut); l2.trim();
-  if ((int)l2.length() > maxc) l2 = l2.substring(0, maxc - 2) + "..";
-  txt(x0, 188, l1, C_W);
-  txt(x0, 198, l2, C_W);
-}
-
-// Com um Pokémon selvagem por perto, a caixa de tarefa vira o aviso de captura.
-static void drawEncBox() {
-  tft.fillRect(8, 182, 224, 30, C_B);
-  tft.drawRect(8, 182, 224, 30, C_ACC);
-  txt(14, 188, asciiUpper(String(enc.sp)) + " SELVAGEM APARECEU!", C_W);
-  uint32_t n = time(nullptr);
-  uint32_t left = enc.until > n ? (enc.until - n + 59) / 60 : 0;
-  txt(14, 198, String("CAPTURE NO PAINEL  ") + catchChance() + "%  " + left + " MIN", C_GRY);
-}
-
-static void drawBox(int ti) { if (enc.active) drawEncBox(); else drawTaskBox(ti); }
-
-static void drawProg(float f) { bar(8, 168, 224, 2, f); }
-
 static int taskIndexFor(const struct tm& t) {
   if (!taskCount) return 0;
   return ((t.tm_hour * 60 + t.tm_min) / 5) % taskCount;
 }
 
-static const char* homeSpecies(const Mon* m) { return enc.active ? enc.sp : (m ? m->sp : nullptr); }
+// Apaga só a área de conteúdo (não toca no GIF, no tipo/LV, na faixa e no rodapé).
+static void clearContent() {
+  tft.fillRect(0, 17, 162, 117, C_B);   // esquerda, até y 133
+  tft.fillRect(162, 17, 78, 37, C_B);   // acima do GIF
+  tft.fillRect(0, 134, 240, 56, C_B);   // largura toda, y 134..189
+}
 
-static String homeKeyFor(const char* sp) { return sp ? String(sp) : String(""); }
+// ---- página HORA ----
+static void pageHoraTime(const struct tm& t) {
+  char buf[8];
+  if (timeValid()) snprintf(buf, sizeof(buf), "%02d:%02d", t.tm_hour, t.tm_min);
+  else strcpy(buf, "--:--");
+  txt(10, 30, buf, C_W, C_B, 5);
+}
+
+static void pageHora(const struct tm& t) {
+  pageHoraTime(t);
+  if (!timeValid()) return;
+  txt(12, 80, DOWL[t.tm_wday], C_LAV);
+  char d[4]; snprintf(d, sizeof(d), "%02d ", t.tm_mday);
+  txt(10, 96, d, C_W, C_B, 3);
+  txt(10 + 3 * 18, 96, MON[t.tm_mon], C_ACC, C_B, 3);
+  txt(12, 124, String(t.tm_year + 1900), C_GRY);
+  // a semana, com hoje em destaque
+  static const char WD[] = "DSTQQSS";
+  time_t now = time(nullptr);
+  for (int i = 0; i < 7; i++) {
+    time_t di = now + (i - t.tm_wday) * 86400L;
+    struct tm dt; localtime_r(&di, &dt);
+    int x = 10 + i * 32, y = 144;
+    bool today = i == t.tm_wday;
+    if (today) tft.fillRect(x, y, 28, 32, C_ACC); else tft.drawRect(x, y, 28, 32, C_SEP);
+    char c[2] = {WD[i], 0};
+    txt(x + 14, y + 5, c, today ? C_B : C_GRY, today ? C_ACC : C_B, 1, TC_DATUM);
+    txt(x + 14, y + 18, String(dt.tm_mday), today ? C_B : C_W, today ? C_ACC : C_B, 1, TC_DATUM);
+  }
+}
+
+// ---- página CLIMA ----
+static const char* wxLabel(int c) {
+  if (c < 0) return "--";
+  if (c <= 1) return "CEU LIMPO";
+  if (c == 2) return "PARCIAL";  // até 12 letras: em tamanho 2 não pode passar do GIF
+  if (c == 3) return "NUBLADO";
+  if (c == 45 || c == 48) return "NEVOA";
+  if (c >= 95) return "TEMPESTADE";
+  if ((c >= 71 && c <= 77) || c == 85 || c == 86) return "NEVE";
+  return "CHUVA";
+}
+
+static void pageClima(const struct tm& t) {
+  txt(10, 22, cfg.city, C_LAV);
+  if (!wx.ok) {
+    txt(10, 36, "--", C_W, C_B, 5);
+    txt(12, 84, "SEM DADOS DO CLIMA", C_GRY);
+    txt(12, 96, "TENTANDO DE NOVO...", C_GRY);
+    return;
+  }
+  String tv = String((int)roundf(wx.temp));
+  txt(10, 36, tv, C_W, C_B, 5);
+  int x = 10 + tv.length() * 30;
+  tft.drawCircle(x + 5, 40, 4, C_W);
+  tft.drawCircle(x + 5, 40, 3, C_W);
+  txt(x + 13, 36, "C", C_W, C_B, 5);
+  txt(12, 82, wxLabel(wx.code), C_ACC, C_B, 2);
+  txtDeg(12, 104, String("MIN ") + (int)roundf(wx.tMin0) + "`C  MAX " + (int)roundf(wx.tMax0) + "`C", C_LAV);
+  txt(12, 116, String("CHUVA HOJE ") + wx.rain0 + "%", C_W);
+  bar(12, 127, 146, 3, wx.rain0 / 100.0f);
+  tft.drawFastHLine(8, 138, 224, C_SEP);
+  txtDeg(10, 146, String("AMANHA  ") + (int)roundf(wx.tMax1) + "`C  CHUVA " + wx.rain1 + "%", C_W);
+  bar(10, 157, 220, 2, wx.rain1 / 100.0f);
+  // tipos que ganham XP de clima agora (gamificação)
+  String good;
+  static const char* TY[] = {"NOR", "FOG", "AGU", "PLA", "ELE", "FAN", "PSI", "GEL"};
+  for (const char* ty : TY) if (weatherMatches(ty, t.tm_hour)) { if (good.length()) good += " "; good += ty; }
+  txt(10, 168, "BOM PARA:", C_LAV);
+  txt(10 + 10 * 6, 168, good.length() ? good : String("NENHUM TIPO AGORA"), good.length() ? C_ACC : C_GRY);
+}
+
+// ---- página TAREFAS ----
+// Quebra `s` em linhas de até `maxc` letras, cortando nos espaços. Devolve quantas linhas.
+static int wrapLines(const String& s, int maxc, String* out, int maxLines) {
+  int n = 0, pos = 0, len = s.length();
+  while (pos < len && n < maxLines) {
+    while (pos < len && s[pos] == ' ') pos++;
+    if (pos >= len) break;
+    int end = pos + maxc;
+    if (end >= len) { out[n++] = s.substring(pos); break; }
+    int cut = s.lastIndexOf(' ', end);
+    if (cut <= pos) cut = end;
+    out[n++] = s.substring(pos, cut);
+    pos = cut;
+  }
+  if (n == maxLines && pos < len && n) { String& l = out[n - 1]; if ((int)l.length() > maxc - 2) l = l.substring(0, maxc - 2); l += ".."; }
+  return n;
+}
+
+static void pageTarefas(const struct tm& t) {
+  if (!taskCount) {
+    txt(10, 22, "TAREFAS", C_LAV);
+    txt(10, 50, tasksOk ? "NENHUMA" : "--", C_W, C_B, 2);
+    txt(10, 72, tasksOk ? "TUDO FEITO!" : (cfg.token.length() ? "BUSCANDO TAREFAS" : "CONFIGURE O NOTION"), C_GRY);
+    return;
+  }
+  int ti = taskIndexFor(t);
+  const Task& tk = tasks[ti];
+  txt(10, 22, String("TAREFA ") + (ti + 1) + "/" + taskCount, C_LAV);
+  if (tk.urgent) { tft.fillRect(10, 34, 50, 11, C_ACC); txt(13, 36, "URGENTE", C_B, C_ACC); }
+  else txt(10, 36, "A FAZER", C_GRY);
+  String lines[4];
+  int n = wrapLines(String(tk.name), 12, lines, 4);
+  for (int i = 0; i < n; i++) txt(10, 52 + i * 18, lines[i], C_W, C_B, 2);
+  // a tarefa da vez muda a cada 5 minutos
+  bar(10, 127, 148, 2, ((t.tm_min % 5) * 60 + t.tm_sec) / 300.0f);
+  tft.drawFastHLine(8, 138, 224, C_SEP);
+  txt(10, 144, "A SEGUIR", C_LAV);
+  for (int k = 1; k <= 3 && k < taskCount; k++) {
+    const Task& nx = tasks[(ti + k) % taskCount];
+    String nm = nx.name;
+    if (nm.length() > 34) nm = nm.substring(0, 32) + "..";
+    txt(10, 145 + k * 11, nx.urgent ? "!" : "-", nx.urgent ? C_ACC : C_GRY);
+    txt(20, 145 + k * 11, nm, C_W);
+  }
+}
+
+static void drawPage(const struct tm& t) {
+  if (page == P_HORA) pageHora(t);
+  else if (page == P_CLIMA) pageClima(t);
+  else pageTarefas(t);
+}
+
+// ---- faixa de baixo: páginas ou aviso de Pokémon selvagem ----
+static void drawBandProgress() {
+  if (enc.active || toastUntil) return;
+  bar(8, 212, 224, 2, (millis() - pageSince) / (PAGE_SECS[page] * 1000.0f));
+}
+
+static void drawBand() {
+  tft.fillRect(0, 190, 240, 33, C_B);
+  if (enc.active) {
+    tft.drawRect(8, 192, 224, 28, C_ACC);
+    txt(14, 197, asciiUpper(String(enc.sp)) + " SELVAGEM APARECEU!", C_W);
+    uint32_t n = time(nullptr);
+    uint32_t left = enc.until > n ? (enc.until - n + 59) / 60 : 0;
+    txt(14, 208, String("CAPTURE NO PAINEL  ") + catchChance() + "%  " + left + " MIN", C_GRY);
+    return;
+  }
+  for (int i = 0; i < P_COUNT; i++) {
+    int x = 8 + i * 76;
+    if (i == page) { tft.fillRect(x, 194, 72, 13, C_ACC); txt(x + 36, 197, PAGE_NAME[i], C_B, C_ACC, 1, TC_DATUM); }
+    else { tft.drawRect(x, 194, 72, 13, C_SEP); txt(x + 36, 197, PAGE_NAME[i], C_GRY, C_B, 1, TC_DATUM); }
+  }
+  drawBandProgress();
+}
+
+static const char* homeSpecies(const Mon* m) { return enc.active ? enc.sp : (m ? m->sp : nullptr); }
 
 static void syncHomeGif(const Mon* m) {
   const char* sp = homeSpecies(m);
-  if (homeKeyFor(sp) != homeKey || (!gif && sp)) { homeKey = homeKeyFor(sp); openGifAt(sp, 166, 54); }
+  const char* k = sp ? sp : "";
+  if (strcmp(k, homeKey) || (!gif && sp)) { strlcpy(homeKey, k, sizeof(homeKey)); openGifAt(sp, 166, 54); }
 }
 
 static void drawHomeAll() {
   struct tm t = nowTm();
-  int ti = taskIndexFor(t);
   Mon* m = currentMon(t.tm_hour);
-  drawHeader(t); drawTabs(ti); drawTime(t); drawDate(t); drawLv(m); drawBox(ti); drawFooter(m);
-  drawProg(((t.tm_min % 5) * 60 + t.tm_sec) / 300.0f);
-  homeKey = homeKeyFor(homeSpecies(m));
-  openGifAt(homeSpecies(m), 166, 54);
-  lastMin = t.tm_min; lastHour = t.tm_hour; lastDay = t.tm_mday; lastTask = ti;
+  if (!pageSince) pageSince = millis();
+  drawHeader(t); drawPage(t); drawLv(m); drawBand(); drawFooter(m);
+  const char* sp = homeSpecies(m);
+  strlcpy(homeKey, sp ? sp : "", sizeof(homeKey));
+  openGifAt(sp, 166, 54);
+  lastMin = t.tm_min; lastHour = t.tm_hour; lastDay = t.tm_mday; lastTask = taskIndexFor(t);
 }
 
 // =================== BATALHA ===================
@@ -481,7 +574,7 @@ void uiReloadGif() {
   if (mode == M_BATTLE) { Mon* m = findMon(focus.uid); openGifAt(m ? m->sp : nullptr, 8, 116); return; }
   if (mode != M_HOME) return;
   struct tm t = nowTm();
-  homeKey = "";
+  homeKey[0] = 0;
   syncHomeGif(currentMon(t.tm_hour));
 }
 
@@ -493,11 +586,10 @@ void uiRefreshData() {
   struct tm t = nowTm();
   if (mode == M_BATTLE) { drawBattleOwn(findMon(focus.uid)); return; }
   if (mode == M_CARD) return;
-  int ti = taskIndexFor(t);
   Mon* m = currentMon(t.tm_hour);
-  drawHeader(t); drawTabs(ti); drawLv(m); drawFooter(m);
-  if (!toastUntil) drawBox(ti);
-  lastTask = ti;
+  drawHeader(t); clearContent(); drawPage(t); drawLv(m); drawFooter(m);
+  if (!toastUntil) drawBand();
+  lastTask = taskIndexFor(t);
   syncHomeGif(m);
 }
 
@@ -505,8 +597,8 @@ void uiToast(const String& msg) {
   if (!uiReady) return;
   if (mode == M_CARD) { cardUntil = 0; uiDrawAll(); }
   int y = toastY();
-  tft.fillRect(8, y, 224, mode == M_BATTLE ? 24 : 30, C_ACC);
-  txt(120, y + (mode == M_BATTLE ? 9 : 11), msg, C_B, C_ACC, 1, TC_DATUM);
+  tft.fillRect(8, y, 224, mode == M_BATTLE ? 24 : 28, C_ACC);
+  txt(120, y + (mode == M_BATTLE ? 9 : 10), msg, C_B, C_ACC, 1, TC_DATUM);
   toastUntil = millis() + 4000;
 }
 
@@ -546,24 +638,40 @@ void uiLoop() {
   }
   if (mode == M_CARD) return;
 
+  // troca de página
+  if (ms - pageSince >= PAGE_SECS[page] * 1000UL) {
+    page = (page + 1) % P_COUNT;
+    pageSince = ms;
+    clearContent();
+    drawPage(t);
+    if (!toastUntil) drawBand();
+  }
   if (t.tm_min != lastMin) {
-    drawTime(t);
-    if (t.tm_mday != lastDay) { drawDate(t); lastDay = t.tm_mday; }
+    if (page == P_HORA) {
+      if (t.tm_mday != lastDay) { clearContent(); drawPage(t); }  // virou o dia: a semana muda
+      else pageHoraTime(t);
+    }
+    lastDay = t.tm_mday;
     if (t.tm_hour != lastHour) { drawHeader(t); lastHour = t.tm_hour; }  // posição no time
-    if (enc.active && !toastUntil) drawEncBox();                          // minutos restantes
+    if (enc.active && !toastUntil) drawBand();                           // minutos restantes
     lastMin = t.tm_min;
   }
   Mon* m = currentMon(t.tm_hour);
   const char* sp = homeSpecies(m);
-  if (homeKeyFor(sp) != homeKey) { homeKey = homeKeyFor(sp); drawHeader(t); drawLv(m); drawFooter(m); openGifAt(sp, 166, 54); }
-  else if (retryGif && sp) openGifAt(sp, 166, 54);
+  if (strcmp(sp ? sp : "", homeKey)) {
+    strlcpy(homeKey, sp ? sp : "", sizeof(homeKey));
+    drawHeader(t); drawLv(m); drawFooter(m); openGifAt(sp, 166, 54);
+  } else if (retryGif && sp) openGifAt(sp, 166, 54);
   int ti = taskIndexFor(t);
-  if (toastUntil && (int32_t)(ms - toastUntil) >= 0) { toastUntil = 0; drawBox(ti); drawLv(m); }
+  if (toastUntil && (int32_t)(ms - toastUntil) >= 0) { toastUntil = 0; drawBand(); drawLv(m); }
   if (ti != lastTask) {
     lastTask = ti;
-    drawTabs(ti);
-    if (!toastUntil) drawBox(ti);
+    if (page == P_TAREFAS) { clearContent(); drawPage(t); }
   }
   static uint32_t lastProg = 0;
-  if (ms - lastProg > 3000) { lastProg = ms; drawProg(((t.tm_min % 5) * 60 + t.tm_sec) / 300.0f); }
+  if (ms - lastProg > 1000) {
+    lastProg = ms;
+    drawBandProgress();
+    if (page == P_TAREFAS && taskCount) bar(10, 127, 148, 2, ((t.tm_min % 5) * 60 + t.tm_sec) / 300.0f);
+  }
 }

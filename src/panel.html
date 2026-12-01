@@ -250,7 +250,8 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:1
 
   <section>
     <h2>RECOMECAR JORNADA</h2>
-    <p class="hint">Apaga o PC, o time, as Pokébolas, as insígnias e a Pokédex, e sorteia um Pokémon inicial novo entre as espécies. Wi-Fi, Notion e os GIFs continuam. Não dá para desfazer.</p>
+    <p class="hint">Apaga o PC, o time, as Pokébolas, as insígnias e a Pokédex. O painel sorteia um Pokémon inicial entre todos os 1025, busca o GIF animado e o tipo na PokeAPI e envia para o relógio. Wi-Fi, Notion e os GIFs que já estão no relógio continuam. Não dá para desfazer.</p>
+    <div class="add" id="starterPrev" hidden style="margin-top:10px"><div class="prev" id="starterImg"></div><div><div class="nm" id="starterName" style="font-family:var(--px);font-size:14px"></div><p class="hint" id="starterInfo" style="margin:6px 0 0"></p></div></div>
     <div class="row"><button class="del" id="resetBtn" type="button">Recomeçar jornada</button><span class="msg" id="resetMsg"></span></div>
   </section>
 
@@ -466,11 +467,46 @@ $("cfg").onsubmit=async ev=>{ev.preventDefault();const fd=new FormData(ev.target
     if(newAdmin){msg($("cfgMsg"),"Senha salva. Recarregue a página e entre com o usuário admin e a nova senha.","ok");return;}
     msg($("cfgMsg"),"Salvo.","ok");setTimeout(load,800);}catch(e){msg($("cfgMsg"),e.message,"err");}};
 
-$("resetBtn").onclick=async()=>{const b=$("resetBtn");
+// ---------- Pokémon inicial: sorteado entre todos, GIF da PokeAPI ----------
+const MAX_DEX=1025;
+// 18 tipos dos jogos -> 8 tipos do relógio (o primeiro tipo que tiver correspondente vale)
+const TYPE_MAP={fire:"FOG",water:"AGU",grass:"PLA",bug:"PLA",electric:"ELE",ghost:"FAN",dark:"FAN",psychic:"PSI",fairy:"PSI",ice:"GEL"};
+async function randomPokemon(){
+  for(let tries=0;tries<5;tries++){
+    const n=1+Math.floor(Math.random()*MAX_DEX);
+    try{
+      const r=await fetch(`https://pokeapi.co/api/v2/pokemon/${n}`);if(!r.ok)continue;
+      const p=await r.json();const sp=p.sprites||{};
+      const url=sp.other?.showdown?.front_default||sp.versions?.["generation-v"]?.["black-white"]?.animated?.front_default;
+      if(!url)continue;
+      const g=await fetch(url);if(!g.ok)continue;
+      const blob=await g.blob();
+      const types=[...p.types].sort((a,b)=>a.slot-b.slot).map(t=>t.type.name);
+      const type=types.map(t=>TYPE_MAP[t]).find(Boolean)||"NOR";
+      let id=(p.species?.name||p.name).toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,15).replace(/-+$/,"");
+      return {n,id,type,types,blob};
+    }catch(e){}
+  }
+  throw new Error("Não consegui buscar um Pokémon na PokeAPI agora. Confira a internet e tente de novo.");
+}
+$("resetBtn").onclick=async()=>{const b=$("resetBtn"),m=$("resetMsg");
   if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Confirmar: apagar tudo e sortear?";setTimeout(()=>{b.dataset.armed="";b.textContent="Recomeçar jornada";},4000);return;}
   b.dataset.armed="";b.textContent="Recomeçar jornada";b.disabled=true;
-  try{const j=await post("/api/reset",form({confirm:"RECOMECAR"}));selUid=j.uid;box=0;msg($("resetMsg"),`Jornada recomeçada! Seu inicial é ${j.sp.toUpperCase()}.`,"ok");await load();}
-  catch(e){msg($("resetMsg"),e.message,"err");}
+  try{
+    msg(m,`Sorteando entre ${MAX_DEX} Pokémon…`);
+    const p=await randomPokemon();
+    msg(m,`Saiu ${p.id.toUpperCase()} (nº ${p.n})! Preparando o GIF…`);
+    const gif=await convert(p.blob,false);
+    if(gif.size>160000)throw new Error("O GIF ficou grande demais. Tente de novo.");
+    $("starterPrev").hidden=false;$("starterImg").innerHTML=`<img alt="" src="${URL.createObjectURL(gif)}">`;
+    $("starterName").textContent=`${p.id.toUpperCase()} · Nº ${p.n}`;
+    $("starterInfo").textContent=`Tipos: ${p.types.join(", ")} → no relógio: ${TYPE_NAME[p.type]}.`;
+    msg(m,"Enviando para o relógio…");
+    const fd=new FormData();fd.append("file",gif,p.id+".gif");
+    await post(`/api/upload?id=${encodeURIComponent(p.id)}&type=${p.type}`,fd);
+    const j=await post("/api/reset",form({confirm:"RECOMECAR",sp:p.id}));
+    selUid=j.uid;box=0;msg(m,`Jornada recomeçada! Seu inicial é ${j.sp.toUpperCase()}.`,"ok");await load();
+  }catch(e){msg(m,e.message,"err");}
   b.disabled=false;};
 $("fwSend").onclick=async()=>{
   const f=$("fwFile").files[0];if(!f)return msg($("fwMsg"),"Escolha o arquivo.","err");
