@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relógio Pokémon</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#000;--panel:#0b0b0d;--line:#1f1f22;--ink:#f2f1f7;--lav:#dedaf6;--gry:#77758a;--acc:#18ce73;--trk:#20244a;--bad:#ff6b8a;
+  --px:"Silkscreen",ui-monospace,monospace;--body:"Inter",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45;
+  padding:20px max(16px,env(safe-area-inset-left)) 60px max(16px,env(safe-area-inset-right))}
+.wrap{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+.top{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding-bottom:12px;font-family:var(--px);font-size:12px}
+.top .sq{width:9px;height:9px;background:#fff}
+.top .sp{flex:1}
+.top .ip{color:var(--lav)}
+h1{font-family:var(--px);font-weight:400;font-size:22px;margin:6px 0 0;letter-spacing:.02em}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line)}
+.tab{padding:8px 10px;border-left:1px solid var(--line);font-family:var(--px);font-size:11px;min-width:0}
+.tab:first-child{border-left:0}
+.tab .l{color:var(--lav)}
+.tab .v{margin:6px 0;font-size:14px}
+.bar{height:3px;background:var(--trk)}
+.bar i{display:block;height:100%;background:var(--acc)}
+section{border:1px solid var(--line);background:var(--panel);padding:16px}
+section h2{font-family:var(--px);font-weight:400;font-size:13px;color:var(--lav);margin:0 0 4px;letter-spacing:.04em}
+section .hint{color:var(--gry);font-size:13px;margin:0 0 14px}
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
+.slot{border:1px solid var(--line);padding:10px;display:flex;flex-direction:column;gap:8px;align-items:center}
+.slot .n{font-family:var(--px);font-size:10px;color:var(--gry)}
+.gifbox{width:64px;height:64px;background:#000;display:grid;place-items:end center;image-rendering:pixelated}
+.gifbox img{max-width:64px;max-height:64px;display:block}
+select,input[type=text],input[type=password],input[type=number]{width:100%;background:#000;color:var(--ink);border:1px solid #2c2c33;padding:8px;font:inherit;font-size:14px;border-radius:0}
+select:focus,input:focus,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button{font-family:var(--px);font-size:11px;letter-spacing:.04em;background:#000;color:var(--ink);border:1px solid #3a3a44;padding:9px 14px;cursor:pointer}
+button:hover{border-color:var(--lav)}
+button.pri{background:var(--acc);color:#000;border-color:var(--acc)}
+button.del{color:var(--bad);border-color:#3a1f27}
+button:disabled{opacity:.5;cursor:wait}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.card{border:1px solid var(--line);padding:12px;display:flex;gap:12px;align-items:flex-start;min-width:0}
+.card .info{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.card .nm{font-family:var(--px);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card .lv{font-family:var(--px);font-size:10px;color:var(--lav);display:flex;justify-content:space-between}
+.card .on{font-family:var(--px);font-size:9px;color:#000;background:var(--acc);padding:1px 4px;align-self:flex-start}
+.card select{padding:4px;font-size:12px}
+.card button{padding:5px 8px;font-size:9px;align-self:flex-start}
+.add{display:grid;grid-template-columns:120px 1fr;gap:16px;align-items:start}
+.add .prev{width:120px;height:120px;border:1px dashed #33333b;display:grid;place-items:center;color:var(--gry);font-size:12px;text-align:center;padding:8px;background:#000}
+.add .prev img{width:96px;height:96px;image-rendering:pixelated}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fields label,.cfg label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--gry);min-width:0}
+.fields .full,.cfg .full{grid-column:1/-1}
+.check{flex-direction:row!important;align-items:center;gap:8px!important;color:var(--ink)!important;font-size:14px!important}
+.cfg{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.acts{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.acts button{padding:14px 10px;font-size:11px}
+.acts button.on{border-color:var(--acc);color:var(--acc)}
+.mins{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.mins input{width:110px}
+.tasks{list-style:none;margin:0;padding:0;font-family:var(--px);font-size:11px}
+.tasks li{padding:8px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:10px}
+.tasks li:first-child{border-top:0}
+.tasks .u{color:#000;background:var(--acc);padding:0 4px}
+.msg{font-size:13px;min-height:1.2em}
+.msg.err{color:var(--bad)}.msg.ok{color:var(--acc)}
+.foot{font-size:12px;color:var(--gry);display:flex;gap:16px;flex-wrap:wrap}
+.foot a{color:var(--lav)}
+@media (max-width:560px){.tabs{grid-template-columns:repeat(2,1fr)}.tab:nth-child(3){border-left:0}.tab:nth-child(n+3){border-top:1px solid var(--line)}
+  .add{grid-template-columns:1fr}.fields,.cfg{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><span class="sq"></span><span id="clock">--:--</span><span class="sp"></span><span class="ip" id="ip"></span></div>
+  <h1>RELOGIO POKEMON</h1>
+
+  <div class="tabs">
+    <div class="tab"><div class="l">TEMP</div><div class="v" id="tTemp">--</div><div class="bar"><i id="bTemp"></i></div></div>
+    <div class="tab"><div class="l">CHUVA</div><div class="v" id="tRain">--</div><div class="bar"><i id="bRain"></i></div></div>
+    <div class="tab"><div class="l">AMANHA</div><div class="v" id="tTom">--</div><div class="bar"><i id="bTom"></i></div></div>
+    <div class="tab"><div class="l">TAREFAS</div><div class="v" id="tTasks">--</div><div class="bar"><i id="bTasks"></i></div></div>
+  </div>
+
+  <section>
+    <h2>TIME ATIVO</h2>
+    <p class="hint">Até 6 Pokémon. Eles se revezam na tela, um por hora, nesta ordem.</p>
+    <div class="slots" id="slots"></div>
+    <div class="row"><button class="pri" id="saveTeam" type="button">Salvar time</button><span class="msg" id="teamMsg"></span></div>
+  </section>
+
+  <section>
+    <h2>ATIVIDADES</h2>
+    <p class="hint">Fez exercício? Registre aqui. Todo o time ganha 1 XP a cada 2 minutos (até 60), e quem é do tipo ligado à atividade ganha +10. Fica salvo na base Atividades do Notion.</p>
+    <div class="acts" id="acts" role="group" aria-label="Tipo de atividade"></div>
+    <div class="mins"><label for="aMin" class="hint" style="margin:0">Minutos</label><input type="number" id="aMin" min="0" max="600" value="60">
+      <button class="pri" id="sendAct" type="button">Registrar</button><span class="msg" id="actMsg"></span></div>
+  </section>
+
+  <section>
+    <h2>BIBLIOTECA</h2>
+    <p class="hint">Todos os Pokémon guardados no relógio. O nível e o XP ficam com cada um, mesmo fora do time.</p>
+    <div class="lib" id="lib"></div>
+    <div class="msg" id="libMsg"></div>
+  </section>
+
+  <section>
+    <h2>ADICIONAR POKEMON</h2>
+    <p class="hint">Escolha um GIF. O painel reduz para 64×64 com fundo preto antes de enviar. Se já existir um com o mesmo nome, ele é substituído e mantém o nível.</p>
+    <div class="add">
+      <div class="prev" id="prev">Prévia do GIF</div>
+      <div>
+        <div class="fields">
+          <label class="full">Arquivo GIF<input type="file" id="file" accept="image/gif"></label>
+          <label>Nome<input type="text" id="mName" maxlength="15" placeholder="ex.: raichu" autocomplete="off"></label>
+          <label>Tipo<select id="mType"></select></label>
+          <label class="full check"><input type="checkbox" id="rmBg"> Tirar o fundo (usa a cor do canto da imagem)</label>
+        </div>
+        <div class="row"><button class="pri" id="upload" type="button" disabled>Enviar para o relógio</button><span class="msg" id="upMsg"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>TAREFAS DO NOTION</h2>
+    <p class="hint">Tarefas ainda não finalizadas. O relógio busca de novo a cada 5 minutos e mostra uma por vez.</p>
+    <ul class="tasks" id="tasks"></ul>
+    <div class="row"><button id="refresh" type="button">Buscar agora</button><span class="msg" id="taskMsg"></span></div>
+  </section>
+
+  <section>
+    <h2>CONFIGURACOES</h2>
+    <p class="hint">Campos de senha e token vazios mantêm o valor atual. Mudar o Wi-Fi reinicia o relógio.</p>
+    <form class="cfg" id="cfg">
+      <label>Rede Wi-Fi<input type="text" name="ssid" id="cSsid" autocomplete="off"></label>
+      <label>Senha do Wi-Fi<input type="password" name="pass" placeholder="(manter)" autocomplete="new-password"></label>
+      <label class="full">Token do Notion<input type="password" name="token" id="cToken" placeholder="(manter)" autocomplete="off"></label>
+      <label class="full">ID da base de tarefas<input type="text" name="ds" id="cDs" autocomplete="off"></label>
+      <label class="full">ID da base de atividades<input type="text" name="act" id="cAct" autocomplete="off"></label>
+      <label>Cidade (nome na tela)<input type="text" name="city" id="cCity" maxlength="14"></label>
+      <label>Brilho (%)<input type="number" name="bright" id="cBright" min="5" max="100"></label>
+      <label>Latitude<input type="number" step="0.001" name="lat" id="cLat"></label>
+      <label>Longitude<input type="number" step="0.001" name="lon" id="cLon"></label>
+      <label>Cor de destaque<select name="purple" id="cPurple"><option value="0">Verde</option><option value="1">Roxo</option></select></label>
+      <label>Luz de fundo<select name="blinv" id="cBlinv"><option value="1">Normal</option><option value="0">Invertida (se a tela ficar apagada)</option></select></label>
+      <div class="row full"><button class="pri" type="submit">Salvar configurações</button><span class="msg" id="cfgMsg"></span></div>
+    </form>
+  </section>
+
+  <div class="foot"><span id="fw"></span><span id="mem"></span><a href="/update">Atualizar firmware</a></div>
+</div>
+
+<script type="module">
+const TYPES=[["NOR","Normal"],["FOG","Fogo"],["AGU","Água"],["PLA","Planta"],["ELE","Elétrico"],["FAN","Fantasma"],["PSI","Psíquico"],["GEL","Gelo"]];
+const $=id=>document.getElementById(id);
+let S=null;
+const msg=(el,t,kind)=>{el.textContent=t||"";el.className="msg"+(kind?" "+kind:"");};
+const post=async(url,body)=>{const r=await fetch(url,{method:"POST",body});let j={};try{j=await r.json()}catch(e){}if(!r.ok||j.ok===false)throw new Error(j.error||("Erro "+r.status));return j;};
+const form=o=>{const f=new URLSearchParams();for(const k in o)f.append(k,o[k]);return f;};
+const typeOpts=sel=>TYPES.map(([v,l])=>`<option value="${v}"${v===sel?" selected":""}>${l}</option>`).join("");
+const gifUrl=id=>`/m/${id}.gif?v=${S?S.time:0}`;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+$("mType").innerHTML=typeOpts("NOR");
+
+async function load(){
+  const r=await fetch("/api/state");S=await r.json();render();
+}
+function pct(el,v){$(el).style.width=Math.max(0,Math.min(100,v))+"%";}
+function render(){
+  const d=new Date(S.time*1000);
+  $("clock").textContent=S.time>1700000000?d.toLocaleString("pt-BR",{weekday:"short",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}).toUpperCase():"--:--";
+  $("ip").textContent=S.ap?"MODO CONFIGURACAO":S.ip;
+  const w=S.wx;
+  $("tTemp").textContent=w.ok?Math.round(w.temp)+"°C":"--";pct("bTemp",w.temp/40*100);
+  $("tRain").textContent=w.ok?w.rain+"%":"--";pct("bRain",w.rain);
+  $("tTom").textContent=w.ok?Math.round(w.tmax1)+"°C":"--";pct("bTom",w.tmax1/40*100);
+  $("tTasks").textContent=S.tasksOk?S.tasks.length:"--";pct("bTasks",S.tasks.length?100:0);
+  // time
+  const opts=["<option value=\"\">(vazio)</option>"].concat(S.mons.map(m=>`<option value="${esc(m.id)}">${esc(m.id)}</option>`)).join("");
+  $("slots").innerHTML=Array.from({length:6},(_,i)=>{const id=S.team[i]||"";return `<div class="slot"><span class="n">${String(i+1).padStart(2,"0")}</span>
+    <div class="gifbox">${id?`<img alt="" src="${gifUrl(id)}">`:""}</div><select data-slot="${i}" aria-label="Posição ${i+1}">${opts}</select></div>`}).join("");
+  document.querySelectorAll("[data-slot]").forEach(s=>{s.value=S.team[+s.dataset.slot]||"";s.onchange=()=>{const b=s.closest(".slot").querySelector(".gifbox");b.innerHTML=s.value?`<img alt="" src="${gifUrl(s.value)}">`:"";};});
+  // biblioteca
+  $("lib").innerHTML=S.mons.map(m=>`<div class="card"><div class="gifbox"><img alt="" src="${gifUrl(m.id)}" loading="lazy"></div>
+    <div class="info"><div class="nm">${esc(m.id.toUpperCase())}</div>${S.team.includes(m.id)?'<span class="on">NO TIME</span>':""}
+    <div class="lv"><span>LV ${m.lv}</span><span>${m.xp}/${m.need} XP</span></div><div class="bar"><i style="width:${m.xp/m.need*100}%"></i></div>
+    <select data-type="${esc(m.id)}" aria-label="Tipo de ${esc(m.id)}">${typeOpts(m.type)}</select>
+    <button class="del" type="button" data-del="${esc(m.id)}">Remover</button></div></div>`).join("");
+  document.querySelectorAll("[data-type]").forEach(s=>s.onchange=async()=>{try{await post("/api/settype",form({id:s.dataset.type,type:s.value}));msg($("libMsg"),"Tipo atualizado.","ok");}catch(e){msg($("libMsg"),e.message,"err");}});
+  document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{
+    if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Confirmar?";setTimeout(()=>{b.dataset.armed="";b.textContent="Remover"},3000);return;}
+    b.disabled=true;try{await post("/api/delete",form({id:b.dataset.del}));msg($("libMsg"),"Removido.","ok");await load();}catch(e){msg($("libMsg"),e.message,"err");b.disabled=false;}});
+  // tarefas
+  $("tasks").innerHTML=S.tasks.length?S.tasks.map(t=>`<li><span>${esc(t.name)}</span>${t.urgent?'<span class="u">URG</span>':""}</li>`).join(""):`<li><span>${S.tokenSet?(S.tasksOk?"Nenhuma tarefa aberta.":"Buscando…"):"Cole o token do Notion nas configurações."}</span></li>`;
+  // config
+  $("cSsid").value=S.ssid;$("cDs").value=S.ds;$("cAct").value=S.act||"";$("cCity").value=S.city;$("cBright").value=S.bright;
+  $("cLat").value=S.lat;$("cLon").value=S.lon;$("cPurple").value=S.purple?"1":"0";$("cBlinv").value=S.blinv?"1":"0";
+  $("cToken").placeholder=S.tokenSet?"(manter o atual)":"ntn_...";
+  document.documentElement.style.setProperty("--acc",S.purple?"#b57cff":"#18ce73");
+  document.documentElement.style.setProperty("--trk",S.purple?"#2a2148":"#20244a");
+  $("fw").textContent="Firmware "+S.fw;
+  $("mem").textContent=`Espaço: ${Math.round(S.fsUsed/1024)} de ${Math.round(S.fsTotal/1024)} KB`;
+}
+
+$("saveTeam").onclick=async()=>{
+  const ids=[...document.querySelectorAll("[data-slot]")].map(s=>s.value).filter(Boolean);
+  if(!ids.length)return msg($("teamMsg"),"Escolha pelo menos um Pokémon.","err");
+  if(new Set(ids).size!==ids.length)return msg($("teamMsg"),"O mesmo Pokémon aparece duas vezes.","err");
+  try{await post("/api/team",form({ids:ids.join(",")}));msg($("teamMsg"),"Time salvo.","ok");await load();}catch(e){msg($("teamMsg"),e.message,"err");}
+};
+$("refresh").onclick=async()=>{try{await post("/api/refresh",form({}));msg($("taskMsg"),"Buscando. Atualize a página em alguns segundos.","ok");setTimeout(load,6000);}catch(e){msg($("taskMsg"),e.message,"err");}};
+$("cfg").onsubmit=async ev=>{ev.preventDefault();const fd=new FormData(ev.target);const f=new URLSearchParams();for(const[k,v]of fd)f.append(k,v);
+  try{await post("/api/config",f);msg($("cfgMsg"),"Salvo.","ok");ev.target.pass.value="";ev.target.token.value="";setTimeout(load,800);}catch(e){msg($("cfgMsg"),e.message,"err");}};
+
+// ---------- conversão do GIF para 64x64 ----------
+let converted=null;
+async function libs(){
+  const [a,b]=await Promise.all([import("https://cdn.jsdelivr.net/npm/gifuct-js@2.1.2/+esm"),import("https://cdn.jsdelivr.net/npm/gifenc@1.0.3/+esm")]);
+  return {parseGIF:a.parseGIF,decompressFrames:a.decompressFrames,GIFEncoder:b.GIFEncoder,quantize:b.quantize,applyPalette:b.applyPalette};
+}
+async function convert(file,removeBg){
+  const L=await libs();
+  const gif=L.parseGIF(await file.arrayBuffer());
+  let frames=L.decompressFrames(gif,true);
+  if(!frames.length)throw new Error("Não achei quadros nesse GIF.");
+  const W=gif.lsd.width,H=gif.lsd.height;
+  const full=document.createElement("canvas");full.width=W;full.height=H;const fc=full.getContext("2d",{willReadFrequently:true});
+  const patch=document.createElement("canvas");const pc=patch.getContext("2d");
+  const comps=[];let prevDisposal=0,prevDims=null;
+  for(const f of frames){
+    if(prevDisposal===2&&prevDims)fc.clearRect(prevDims.left,prevDims.top,prevDims.width,prevDims.height);
+    patch.width=f.dims.width;patch.height=f.dims.height;
+    pc.putImageData(new ImageData(f.patch,f.dims.width,f.dims.height),0,0);
+    fc.drawImage(patch,f.dims.left,f.dims.top);
+    comps.push({img:fc.getImageData(0,0,W,H),delay:Math.max(20,f.delay||60)});
+    prevDisposal=f.disposalType;prevDims=f.dims;
+  }
+  // tirar o fundo pela cor do canto
+  if(removeBg){const c0=comps[0].img.data;const br=c0[0],bgc=c0[1],bb=c0[2];
+    for(const c of comps){const d=c.img.data;for(let i=0;i<d.length;i+=4){if(Math.abs(d[i]-br)+Math.abs(d[i+1]-bgc)+Math.abs(d[i+2]-bb)<60)d[i+3]=0;}}}
+  // limite de 40 quadros
+  let use=comps;if(comps.length>40){const step=Math.ceil(comps.length/40);use=[];for(let i=0;i<comps.length;i+=step){const g=comps.slice(i,i+step);use.push({img:g[0].img,delay:g.reduce((s,x)=>s+x.delay,0)});}}
+  // caixa que contém o Pokémon em todos os quadros
+  let x0=W,y0=H,x1=0,y1=0;
+  for(const c of use){const d=c.img.data;for(let y=0;y<H;y++)for(let x=0;x<W;x++){if(d[(y*W+x)*4+3]>40){if(x<x0)x0=x;if(y<y0)y0=y;if(x>x1)x1=x;if(y>y1)y1=y;}}}
+  if(x1<x0){x0=0;y0=0;x1=W-1;y1=H-1;}
+  const bw=x1-x0+1,bh=y1-y0+1,sc=64/Math.max(bw,bh),dw=Math.max(1,Math.round(bw*sc)),dh=Math.max(1,Math.round(bh*sc));
+  const out=document.createElement("canvas");out.width=64;out.height=64;const oc=out.getContext("2d",{willReadFrequently:true});
+  oc.imageSmoothingEnabled=Math.max(bw,bh)>96;
+  const enc=L.GIFEncoder();
+  for(const c of use){
+    full.width=W;fc.putImageData(c.img,0,0);
+    oc.fillStyle="#000";oc.fillRect(0,0,64,64);
+    oc.drawImage(full,x0,y0,bw,bh,Math.floor((64-dw)/2),64-dh,dw,dh);
+    const rgba=oc.getImageData(0,0,64,64).data;
+    const pal=L.quantize(rgba,128,{format:"rgb565"});
+    enc.writeFrame(L.applyPalette(rgba,pal,"rgb565"),64,64,{palette:pal,delay:c.delay});
+  }
+  enc.finish();
+  return new Blob([enc.bytes()],{type:"image/gif"});
+}
+async function prepare(){
+  converted=null;$("upload").disabled=true;
+  const f=$("file").files[0];if(!f)return;
+  if(!$("mName").value)$("mName").value=f.name.replace(/\.gif$/i,"").toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,15);
+  msg($("upMsg"),"Convertendo…");
+  try{converted=await convert(f,$("rmBg").checked);
+    $("prev").innerHTML=`<img alt="Prévia" src="${URL.createObjectURL(converted)}">`;
+    msg($("upMsg"),`Pronto: ${Math.round(converted.size/1024)} KB.`,"ok");$("upload").disabled=false;
+  }catch(e){msg($("upMsg"),"Não consegui converter: "+e.message,"err");}
+}
+$("file").onchange=prepare;$("rmBg").onchange=prepare;
+$("upload").onclick=async()=>{
+  const id=$("mName").value.trim().toLowerCase();
+  if(!/^[a-z0-9-]{1,15}$/.test(id))return msg($("upMsg"),"Nome: só letras minúsculas, números e hífen, até 15.","err");
+  if(!converted)return;
+  if(converted.size>160000)return msg($("upMsg"),"O GIF ficou grande demais. Tente um com menos quadros.","err");
+  const fd=new FormData();fd.append("file",converted,id+".gif");
+  $("upload").disabled=true;msg($("upMsg"),"Enviando…");
+  try{await post(`/api/upload?id=${encodeURIComponent(id)}&type=${$("mType").value}`,fd);
+    msg($("upMsg"),"Adicionado. Coloque no time para aparecer na tela.","ok");$("file").value="";$("mName").value="";$("prev").textContent="Prévia do GIF";converted=null;await load();
+  }catch(e){msg($("upMsg"),e.message,"err");$("upload").disabled=false;}
+};
+
+// ---------- atividades ----------
+const ACTS=[["Academia","Normal e Fogo"],["Corrida","Fogo e Elétrico"],["Esporte","Elétrico e Psíquico"],["Natação","Água e Gelo"],["Caminhada","Planta e Fantasma"],["Outro",""]];
+let actSel="Academia";
+function drawActs(){$("acts").innerHTML=ACTS.map(([a,b])=>`<button type="button" class="${a===actSel?"on":""}" aria-pressed="${a===actSel}" data-act="${a}" title="${b?"Bônus: "+b:""}">${a.toUpperCase()}</button>`).join("");
+  document.querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>{actSel=b.dataset.act;drawActs();});}
+drawActs();
+$("sendAct").onclick=async()=>{
+  const min=Math.max(0,Math.min(600,parseInt($("aMin").value||"0",10)));
+  $("sendAct").disabled=true;msg($("actMsg"),"Registrando…");
+  try{const j=await post("/api/activity",form({tipo:actSel,min}));
+    msg($("actMsg"),`+${j.xp} XP para o time${j.ups?" e level up!":"."}${j.logged?"":" (não consegui salvar no Notion)"}`,j.logged?"ok":"err");await load();
+  }catch(e){msg($("actMsg"),e.message,"err");}
+  $("sendAct").disabled=false;
+};
+
+load();setInterval(load,60000);
+</script>
+</body>
+</html>

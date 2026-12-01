@@ -1,0 +1,74 @@
+# Atalhos do iPhone para dar XP aos Pokémon
+
+Os dois atalhos escrevem na base **Atividades** do Notion. O relógio confere essa base a cada 5 minutos, dá o XP e marca a linha como "Contado". Funcionam de qualquer lugar (4G, academia); o relógio pega quando estiver ligado na rede de casa.
+
+Você vai precisar do **token do Notion** (o mesmo que está no relógio). Ele fica guardado só no atalho do seu iPhone.
+
+Os nomes das ações podem mudar um pouco conforme a versão do iOS.
+
+---
+
+## Atalho 1: botão "Treino" (manual)
+
+App **Atalhos** → **+** → dê o nome **Treino**. Adicione as ações nesta ordem:
+
+1. **Escolher da Lista**
+   Lista: `Academia`, `Corrida`, `Esporte`, `Natação`, `Caminhada`, `Outro` (escreva exatamente assim, com acento).
+2. **Pedir Entrada**
+   Tipo: Número. Pergunta: "Quantos minutos?". Padrão: `60`.
+3. **Data Atual**, depois **Formatar Data**
+   Formato: Personalizado → `yyyy-MM-dd`.
+4. **Texto**, com este conteúdo. Onde está entre colchetes, toque e insira a variável correspondente:
+   - `[Item Escolhido]`: resultado da ação 1
+   - `[Entrada Fornecida]`: resultado da ação 2
+   - `[Data Formatada]`: resultado da ação 3
+
+   ```json
+   {"parent":{"type":"data_source_id","data_source_id":"429e6c68-1b68-8102-9d94-000b06977241"},"properties":{"Atividade":{"title":[{"text":{"content":"[Item Escolhido]"}}]},"Tipo":{"select":{"name":"[Item Escolhido]"}},"Minutos":{"number":[Entrada Fornecida]},"Data":{"date":{"start":"[Data Formatada]"}},"Origem":{"select":{"name":"Atalho"}}}}
+   ```
+
+5. **Obter Conteúdo do URL**
+   - URL: `https://api.notion.com/v1/pages`
+   - Método: **POST**
+   - Cabeçalhos:
+     - `Authorization` = `Bearer SEU_TOKEN_DO_NOTION`
+     - `Notion-Version` = `2025-09-03`
+     - `Content-Type` = `application/json`
+   - Corpo da Solicitação: **Arquivo** → escolha a variável **Texto** (da ação 4).
+6. **Mostrar Notificação**: "Treino registrado! O XP chega no relógio em até 5 minutos."
+
+Para ficar a um toque: no atalho, **Compartilhar → Adicionar à Tela de Início**.
+
+---
+
+## Atalho 2: Apple Watch automático (resumo do dia)
+
+Todo dia à noite, soma os **minutos de exercício** do Apple Watch e registra como "Exercício do dia". Cada 2 minutos viram 1 XP, até 60.
+
+App **Atalhos** → aba **Automação** → **+** → **Hora do Dia** → 21:30, **Diariamente** → **Executar Imediatamente**. Ações:
+
+1. **Encontrar Amostras de Saúde**
+   - Tipo: **Minutos de Exercício**
+   - Filtro: Data de Início **é hoje**
+2. **Calcular Estatísticas**: **Soma** das amostras da ação 1.
+3. **Arredondar Número**: resultado da ação 2.
+4. **Se** resultado da ação 3 **é maior que** `0`:
+   - **Data Atual** → **Formatar Data** (`yyyy-MM-dd`)
+   - **Texto**:
+
+     ```json
+     {"parent":{"type":"data_source_id","data_source_id":"429e6c68-1b68-8102-9d94-000b06977241"},"properties":{"Atividade":{"title":[{"text":{"content":"Exercício do dia"}}]},"Tipo":{"select":{"name":"Exercício do dia"}},"Minutos":{"number":[Número Arredondado]},"Data":{"date":{"start":"[Data Formatada]"}},"Origem":{"select":{"name":"Apple Watch"}}}}
+     ```
+
+   - **Obter Conteúdo do URL**: igual ao passo 5 do Atalho 1.
+5. **Fim do Se**
+
+Na primeira vez, o iPhone pede permissão para o atalho ler os dados do Saúde: permita **Minutos de Exercício**.
+
+**Para não contar duas vezes:** os treinos que o Apple Watch registra já entram no resumo do dia. Use o botão "Treino" só para atividades sem o relógio no pulso.
+
+---
+
+## Conferir
+
+Rode o Atalho 1 uma vez. Em segundos aparece uma linha nova na base **Atividades** do Notion, com "Contado" desmarcado. Em até 5 minutos o relógio mostra o aviso de XP e a linha fica marcada.

@@ -1,0 +1,57 @@
+RELOGIO POKEMON v1.2.0 - GRAVAR PELO ADAPTADOR USB (COM7)
+==========================================================
+
+Rode tudo no Prompt de Comando, DENTRO desta pasta (firmware).
+Antes de cada comando do esptool: coloque o relogio em MODO DE GRAVACAO.
+
+MODO DE GRAVACAO
+ 1. Fios: RX do adaptador -> contato 1 | TX do adaptador -> contato 2
+ 2. USB-C do relogio ligado no MESMO computador (o GND fica em comum).
+ 3. Tire o USB-C do relogio, faca a ponte do contato 5 para o GND
+    (buraco GND do adaptador) e ligue o USB-C de volta.
+ 4. Tire a ponte. Pronto, ele fica esperando ate ser desligado.
+ Conferir (opcional): python -m serial.tools.miniterm COM7 74880
+   -> tem que aparecer "boot mode:(1,7)". Saia com Ctrl+] antes do esptool.
+
+
+PASSO 1 - BACKUP COMPLETO DO FIRMWARE ORIGINAL (cerca de 2 minutos)
+Guarda tudo: programa, configuracoes e licenca.
+
+esptool --port COM7 --before no-reset --baud 460800 read-flash 0 0x400000 backup-relogio-original.bin
+
+ -> No fim, confira se o arquivo backup-relogio-original.bin tem 4.194.304 bytes.
+    NAO siga para o passo 2 sem esse arquivo.
+
+
+PASSO 2 - GRAVAR O RELOGIO POKEMON (entre de novo no modo de gravacao)
+
+esptool --port COM7 --before no-reset --baud 460800 write-flash 0x0 relogio-pokemon-v1.2.0.bin 0x200000 relogio-pokemon-v1.2.0-dados.bin
+
+ -> Espere "Hash of data verified" duas vezes.
+
+
+PASSO 3 - VER O QUE ELE DIZ (sem ponte no contato 5)
+
+python -m serial.tools.miniterm COM7 115200
+
+ -> Tire e ponha o USB-C do relogio. Copie todo o texto e mande para o Claude.
+    Linhas esperadas: [relogio] v1.2.0 boot ... [ui] tela ok
+    Saia com Ctrl+]
+
+
+SE PRECISAR VOLTAR AO ORIGINAL (entre no modo de gravacao)
+
+esptool --port COM7 --before no-reset --baud 460800 write-flash 0x0 backup-relogio-original.bin
+
+
+SE DER ERRO
+ - "Failed to connect": refaca o modo de gravacao; confira os fios 1 e 2.
+ - Erro no meio: algum fio escorregou. Refaca o modo de gravacao e repita
+   (ou troque 460800 por 115200, mais lento e mais tolerante).
+ - "Acesso negado": feche o miniterm (Ctrl+]) ou outro programa usando a COM7.
+
+
+ATUALIZACOES FUTURAS (sem cabo, depois que estiver funcionando)
+ Abra o painel do relogio -> "Atualizar firmware" -> envie o arquivo .bin.gz
+ (ex.: relogio-pokemon-v1.2.0-atualizacao-wifi.bin.gz). Ele cabe no espaco livre.
+ NUNCA envie pelo painel do firmware ORIGINAL: ele nao tem espaco.

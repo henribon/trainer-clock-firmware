@@ -1,0 +1,6 @@
+.pio/
+.vscode/
+*.zip
+# Binários gerados: publique em Releases, não no código
+firmware/*.bin
+firmware/*.bin.gz
