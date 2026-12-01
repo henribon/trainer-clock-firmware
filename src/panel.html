@@ -250,7 +250,7 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:1
 
   <section>
     <h2>RECOMECAR JORNADA</h2>
-    <p class="hint">Apaga o PC, o time, as Pokébolas, as insígnias e a Pokédex. O painel sorteia um Pokémon inicial entre todos os 1025, busca o GIF animado e o tipo na PokeAPI e envia para o relógio. Wi-Fi, Notion e os GIFs que já estão no relógio continuam. Não dá para desfazer.</p>
+    <p class="hint">Apaga o PC, o time, as Pokébolas, as insígnias e a Pokédex. O painel sorteia um Pokémon inicial entre todos os 1025 (só primeiras formas, nunca uma evolução), busca o GIF animado e o tipo na PokeAPI e envia para o relógio. Wi-Fi, Notion e os GIFs que já estão no relógio continuam. Não dá para desfazer.</p>
     <div class="add" id="starterPrev" hidden style="margin-top:10px"><div class="prev" id="starterImg"></div><div><div class="nm" id="starterName" style="font-family:var(--px);font-size:14px"></div><p class="hint" id="starterInfo" style="margin:6px 0 0"></p></div></div>
     <div class="row"><button class="del" id="resetBtn" type="button">Recomeçar jornada</button><span class="msg" id="resetMsg"></span></div>
   </section>
@@ -471,10 +471,13 @@ $("cfg").onsubmit=async ev=>{ev.preventDefault();const fd=new FormData(ev.target
 const MAX_DEX=1025;
 // 18 tipos dos jogos -> 8 tipos do relógio (o primeiro tipo que tiver correspondente vale)
 const TYPE_MAP={fire:"FOG",water:"AGU",grass:"PLA",bug:"PLA",electric:"ELE",ghost:"FAN",dark:"FAN",psychic:"PSI",fairy:"PSI",ice:"GEL"};
+// Regra do inicial: nunca uma evolução (só quem não evolui de nenhum outro: Bulbasaur sim, Ivysaur não).
 async function randomPokemon(){
-  for(let tries=0;tries<5;tries++){
+  for(let tries=0;tries<25;tries++){
     const n=1+Math.floor(Math.random()*MAX_DEX);
     try{
+      const rs=await fetch(`https://pokeapi.co/api/v2/pokemon-species/${n}`);if(!rs.ok)continue;
+      if((await rs.json()).evolves_from_species)continue;  // é evolução: sorteia de novo
       const r=await fetch(`https://pokeapi.co/api/v2/pokemon/${n}`);if(!r.ok)continue;
       const p=await r.json();const sp=p.sprites||{};
       const url=sp.other?.showdown?.front_default||sp.versions?.["generation-v"]?.["black-white"]?.animated?.front_default;
