@@ -110,14 +110,15 @@ void loop() {
   questTick();
   uint32_t ms = millis();
   // a cada 5 min; enquanto a primeira busca não deu certo, a cada 1 min
-  if (forceFetch || ms - lastTasks > (tasksOk ? 5UL * 60 : 60UL) * 1000) {
+  // buscas esperam a troca suave de página terminar (senão a tela ficaria escura durante a busca)
+  if (!uiBusy() && (forceFetch || ms - lastTasks > (tasksOk ? 5UL * 60 : 60UL) * 1000)) {
     forceFetch = false;
     lastTasks = ms;
     doFetchTasks();
     doFetchActivities();
   }
   // a cada 15 min; sem clima, a cada 1 min. O GIF fecha durante a busca para sobrar memória.
-  if (ms - lastWx > (wx.ok ? 15UL * 60 : 60UL) * 1000) {
+  if (!uiBusy() && ms - lastWx > (wx.ok ? 15UL * 60 : 60UL) * 1000) {
     lastWx = ms;
     uiPauseGif();
     fetchWeather();

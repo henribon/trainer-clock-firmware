@@ -248,6 +248,7 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:1
       <label>Latitude<input type="number" step="0.001" name="lat" id="cLat"></label>
       <label>Longitude<input type="number" step="0.001" name="lon" id="cLon"></label>
       <label>Cor de destaque<select name="purple" id="cPurple"><option value="0">Verde</option><option value="1">Roxo</option></select></label>
+      <label>Telas<select name="fixpage" id="cFixpage"><option value="0">Revezar com troca suave</option><option value="1">Fixa em Hora e data</option></select></label>
       <label>Luz de fundo<select name="blinv" id="cBlinv"><option value="1">Normal</option><option value="0">Invertida (se a tela ficar apagada)</option></select></label>
       <div class="row full"><button class="pri" type="submit">Salvar configurações</button><span class="msg" id="cfgMsg"></span></div>
     </form>
@@ -306,7 +307,7 @@ function render(){
   $("tasks").innerHTML=S.tasks.length?S.tasks.map(t=>`<li><span>${esc(t.name)}</span>${t.urgent?'<span class="u">URG</span>':""}</li>`).join(""):`<li><span>${S.tokenSet?(S.tasksOk?"Nenhuma tarefa aberta.":"Buscando…"):"Cole o token do Notion nas configurações."}</span></li>`;
   // config
   $("cSsid").value=S.ssid;$("cDs").value=S.ds;$("cAct").value=S.act||"";$("cCity").value=S.city;$("cBright").value=S.bright;
-  $("cLat").value=S.lat;$("cLon").value=S.lon;$("cPurple").value=S.purple?"1":"0";$("cBlinv").value=S.blinv?"1":"0";
+  $("cLat").value=S.lat;$("cLon").value=S.lon;$("cPurple").value=S.purple?"1":"0";$("cFixpage").value=S.fixpage?"1":"0";$("cBlinv").value=S.blinv?"1":"0";
   $("cToken").placeholder=S.tokenSet?"(manter o atual)":"ntn_...";
   $("cAdmin").placeholder=S.adminSet?"(manter a atual)":"(sem senha: crie uma)";
   $("warnPass").hidden=!!S.adminSet;

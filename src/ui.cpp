@@ -211,7 +211,7 @@ static void drawFooter(const Mon* m) {
 // as páginas e o tempo de cada uma (ou o aviso de Pokémon selvagem).
 enum { P_HORA, P_CLIMA, P_TAREFAS, P_COUNT };
 static const char* PAGE_NAME[P_COUNT] = {"HORA", "CLIMA", "TAREFAS"};
-static const uint16_t PAGE_SECS[P_COUNT] = {20, 10, 12};
+static const uint16_t PAGE_SECS[P_COUNT] = {30, 15, 15};  // devagar, para não distrair
 static int page = P_HORA;
 static uint32_t pageSince = 0;
 
@@ -380,11 +380,6 @@ static void drawPage(const struct tm& t) {
 }
 
 // ---- faixa de baixo: páginas ou aviso de Pokémon selvagem ----
-static void drawBandProgress() {
-  if (enc.active || toastUntil) return;
-  bar(8, 212, 224, 2, (millis() - pageSince) / (PAGE_SECS[page] * 1000.0f));
-}
-
 static void drawBand() {
   tft.fillRect(0, 190, 240, 33, C_B);
   if (enc.active) {
@@ -400,7 +395,6 @@ static void drawBand() {
     if (i == page) { tft.fillRect(x, 194, 72, 13, C_ACC); txt(x + 36, 197, PAGE_NAME[i], C_B, C_ACC, 1, TC_DATUM); }
     else { tft.drawRect(x, 194, 72, 13, C_SEP); txt(x + 36, 197, PAGE_NAME[i], C_GRY, C_B, 1, TC_DATUM); }
   }
-  drawBandProgress();
 }
 
 static const char* homeSpecies(const Mon* m) { return enc.active ? enc.sp : (m ? m->sp : nullptr); }
@@ -501,11 +495,14 @@ static void drawCardAll() {
 }
 
 // =================== API ===================
-void uiSetBacklight() {
-  int v = map(cfg.bright, 0, 100, 0, 1023);
+// level: 0..1 do brilho configurado (o fade usa valores intermediários)
+static void setBacklightLevel(float level) {
+  int v = (int)(map(cfg.bright, 0, 100, 0, 1023) * level);
   analogWriteRange(1023);
   analogWrite(BL_PIN, cfg.blInvert ? 1023 - v : v);
 }
+
+void uiSetBacklight() { setBacklightLevel(1); }
 
 void uiInit() {
   Serial.println(F("[ui] init tela"));
@@ -557,8 +554,46 @@ void uiStarter(const Mon* m) {
   uiPauseGif();
 }
 
+// ---- troca suave: a luz apaga devagar, a página muda no escuro e a luz volta ----
+static const uint16_t FADE_MS = 400;
+static int8_t fadeDir = 0;   // -1 apagando, +1 acendendo, 0 parado
+static int fadeTo = 0;       // página que entra
+static uint32_t fadeT0 = 0;
+
+static void startSwap(int next) {
+  if (fadeDir) return;
+  fadeTo = next;
+  fadeDir = -1;
+  fadeT0 = millis();
+}
+
+bool uiBusy() { return fadeDir != 0; }
+
+static void stopFade() { if (fadeDir) { fadeDir = 0; uiSetBacklight(); } }
+
+static void fadeStep(uint32_t ms) {
+  if (!fadeDir) return;
+  float k = (ms - fadeT0) / (float)FADE_MS;
+  if (k < 1) { float e = fadeDir < 0 ? 1 - k : k; setBacklightLevel(e * e); return; }
+  if (fadeDir < 0) {
+    setBacklightLevel(0);
+    page = fadeTo;
+    pageSince = ms;
+    struct tm t = nowTm();
+    clearContent();
+    drawPage(t);
+    if (!toastUntil) drawBand();
+    fadeDir = 1;
+    fadeT0 = millis();  // o desenho leva alguns ms
+  } else {
+    fadeDir = 0;
+    uiSetBacklight();
+  }
+}
+
 void uiDrawAll() {
   if (!uiReady) return;
+  stopFade();
   setColors();
   tft.fillScreen(C_B);
   mode = wantMode();
@@ -611,6 +646,8 @@ void uiLoop() {
     if (delayMs < 20) delayMs = 20;
     nextFrameAt = ms + delayMs;
   }
+  fadeStep(ms);
+  if (fadeDir) return;  // durante a troca suave, nada mais muda na tela
   static uint32_t lastCheck = 0;
   if (ms - lastCheck < 250) return;
   lastCheck = ms;
@@ -638,13 +675,12 @@ void uiLoop() {
   }
   if (mode == M_CARD) return;
 
-  // troca de página
-  if (ms - pageSince >= PAGE_SECS[page] * 1000UL) {
-    page = (page + 1) % P_COUNT;
-    pageSince = ms;
-    clearContent();
-    drawPage(t);
-    if (!toastUntil) drawBand();
+  // troca de página (com "Fixa em Hora e data" no painel, fica sempre na primeira)
+  if (cfg.pageFixed) {
+    if (page != P_HORA) startSwap(P_HORA);
+  } else if (ms - pageSince >= PAGE_SECS[page] * 1000UL) {
+    startSwap((page + 1) % P_COUNT);
+    return;
   }
   if (t.tm_min != lastMin) {
     if (page == P_HORA) {
@@ -666,12 +702,11 @@ void uiLoop() {
   if (toastUntil && (int32_t)(ms - toastUntil) >= 0) { toastUntil = 0; drawBand(); drawLv(m); }
   if (ti != lastTask) {
     lastTask = ti;
-    if (page == P_TAREFAS) { clearContent(); drawPage(t); }
+    if (page == P_TAREFAS) startSwap(P_TAREFAS);  // a tarefa da vez mudou: troca suave também
   }
   static uint32_t lastProg = 0;
-  if (ms - lastProg > 1000) {
+  if (ms - lastProg > 15000) {  // a barra da tarefa da vez anda pouco, para não chamar atenção
     lastProg = ms;
-    drawBandProgress();
     if (page == P_TAREFAS && taskCount) bar(10, 127, 148, 2, ((t.tm_min % 5) * 60 + t.tm_sec) / 300.0f);
   }
 }
