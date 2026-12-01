@@ -1,6 +1,6 @@
 # Atalhos do iPhone para dar XP aos Pokémon
 
-Os dois atalhos escrevem na base **Atividades** do Notion. O relógio confere essa base a cada 5 minutos, dá o XP e marca a linha como "Contado". Funcionam de qualquer lugar (4G, academia); o relógio pega quando estiver ligado na rede de casa.
+Os atalhos 1, 2 e 4 escrevem na base **Atividades** do Notion. O relógio confere essa base a cada 5 minutos, dá o XP e marca a linha como "Contado". Funcionam de qualquer lugar (4G, academia); o relógio pega quando estiver ligado na rede de casa.
 
 Você vai precisar do **token do Notion** (o mesmo que está no relógio). Ele fica guardado só no atalho do seu iPhone.
 
@@ -99,6 +99,52 @@ App **Atalhos** → aba **Automação** → **+** → **Foco** → escolha o mod
 Mesmo caminho, marcando **Ao Desativar**. As ações são iguais, mudando só a URL para `http://IP-DO-RELOGIO/api/focus/stop` e sem corpo.
 
 A senha fica guardada só nas automações do seu iPhone. Se trocar a senha do painel, atualize a ação 1 nas duas automações.
+
+---
+
+## Atalho 4: ao terminar um treino no Apple Watch (com a duração real)
+
+Quando você encerra um treino no Apple Watch, registra a atividade com os **minutos que você treinou de verdade**, lidos do app Saúde. Funciona de qualquer lugar, como os atalhos 1 e 2.
+
+A automação de treino não entrega a duração para o atalho. Por isso ele soma os **minutos de exercício das últimas 3 horas**: logo depois do treino, isso é praticamente o tempo ativo dele.
+
+App **Atalhos** → aba **Automação** → **+** → **Exercício com Apple Watch** → Tipo de Exercício: **Qualquer Exercício** (ou um tipo só) → marque **Está Terminado** → **Executar Imediatamente**. Ações:
+
+1. **Esperar**: `60` segundos. O Apple Watch leva alguns instantes para passar os últimos minutos ao iPhone; sem a espera, pode faltar um pedaço do treino.
+2. **Encontrar Amostras de Saúde**
+   - Tipo: **Minutos de Exercício**
+   - Filtro: **Data de Início** · **está nos últimos** · `3` **horas**
+3. **Calcular Estatísticas**: **Soma** das amostras da ação 2.
+4. **Arredondar Número**: resultado da ação 3.
+5. **Data Atual**, depois **Formatar Data**
+   Formato: Personalizado → `yyyy-MM-dd`.
+6. **Texto**, com este conteúdo. Onde está entre colchetes, toque e insira a variável correspondente:
+   - `[Número Arredondado]`: resultado da ação 4
+   - `[Data Formatada]`: resultado da ação 5
+
+   ```json
+   {"parent":{"type":"data_source_id","data_source_id":"429e6c68-1b68-8102-9d94-000b06977241"},"properties":{"Atividade":{"title":[{"text":{"content":"Academia"}}]},"Tipo":{"select":{"name":"Academia"}},"Minutos":{"number":[Número Arredondado]},"Data":{"date":{"start":"[Data Formatada]"}},"Origem":{"select":{"name":"Apple Watch"}}}}
+   ```
+
+7. **Obter Conteúdo do URL**: igual ao passo 5 do Atalho 1. Toque na setinha **›** da ação para abrir as opções: recolhida, ela faz um pedido sem método, cabeçalhos e corpo, e o Notion recusa.
+   - Método: **POST**
+   - Cabeçalhos: `Authorization` = `Bearer SEU_TOKEN_DO_NOTION`, `Notion-Version` = `2025-09-03`, `Content-Type` = `application/json`
+   - Corpo da Solicitação: **Arquivo** → variável **Texto** (da ação 6)
+
+**Tipo da atividade:** com "Qualquer Exercício", todo treino entra como **Academia** (bônus para Normal e Fogo). Para separar, crie uma automação por tipo de exercício e troque `Academia` no texto (nos dois lugares) por `Corrida`, `Natação`, `Caminhada` ou `Esporte`, escritos exatamente assim.
+
+**Não use junto com o Atalho 2:** o resumo do dia soma o dia inteiro e contaria o mesmo treino de novo. Fique com um dos dois; este é o mais preciso para treinos.
+
+### Se não aparecer nada no Notion
+
+Coloque no fim do atalho a ação **Mostrar Resultado** com o conteúdo do URL e rode pelo **▶**:
+
+- Se a resposta começar com `{"object":"page"`, deu certo. Tire o "Mostrar Resultado" depois.
+- **"API token is invalid":** token errado ou faltou o `Bearer ` com espaço.
+- **object_not_found:** a integração do token não tem acesso à base. No Notion, abra a base Atividades → **⋯ → Conexões** → adicione a integração.
+- **"body failed validation":** confira o texto (variáveis no lugar certo) e o cabeçalho `Notion-Version`.
+
+**XP:** 1 a cada 2 minutos (60 minutos = 30 XP para todo o time, no máximo 60), mais 10 para quem é do tipo ligado à atividade. O relógio conta em até 5 minutos e marca a linha como "Contado", com o XP dado.
 
 ---
 
