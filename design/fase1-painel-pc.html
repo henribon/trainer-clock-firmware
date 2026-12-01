@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Proposta · Fase 1 · PC no painel</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Mesmo visual de src/panel.html */
+:root{--bg:#000;--panel:#0b0b0d;--line:#1f1f22;--ink:#f2f1f7;--lav:#dedaf6;--gry:#77758a;--acc:#18ce73;--trk:#20244a;--bad:#ff6b8a;
+  --px:"Silkscreen",ui-monospace,monospace;--body:"Inter",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:#111;color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45;padding:24px}
+.cols{display:flex;gap:32px;flex-wrap:wrap;align-items:flex-start;justify-content:center}
+.note{max-width:860px;margin:0 auto 20px;color:#a9a7b8;font-size:13px}
+.note b{color:var(--lav)}
+.wrap{width:100%;max-width:860px;background:var(--bg);padding:20px 16px 40px;display:flex;flex-direction:column;gap:18px}
+.phone{max-width:390px}
+.label{font-family:var(--px);font-size:11px;color:var(--gry);margin-bottom:6px}
+h1{font-family:var(--px);font-weight:400;font-size:22px;margin:6px 0 0}
+section{border:1px solid var(--line);background:var(--panel);padding:16px}
+section h2{font-family:var(--px);font-weight:400;font-size:13px;color:var(--lav);margin:0 0 4px;letter-spacing:.04em;display:flex;gap:10px;align-items:center}
+section h2 .sp{flex:1}
+section h2 small{color:var(--gry);font-size:11px}
+.hint{color:var(--gry);font-size:13px;margin:0 0 14px}
+.gifbox{width:64px;height:64px;background:#000;display:grid;place-items:end center;image-rendering:pixelated;position:relative}
+.gifbox img{max-width:64px;max-height:64px;display:block}
+button{font-family:var(--px);font-size:11px;letter-spacing:.04em;background:#000;color:var(--ink);border:1px solid #3a3a44;padding:9px 14px;cursor:pointer}
+button.pri{background:var(--acc);color:#000;border-color:var(--acc)}
+button.del{color:var(--bad);border-color:#3a1f27}
+button.chip{padding:5px 9px;font-size:10px}
+button.chip.on{border-color:var(--acc);color:var(--acc)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.bar{height:3px;background:var(--trk)}.bar i{display:block;height:100%;background:var(--acc)}
+/* time */
+.slots{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.slot{border:1px solid var(--line);padding:8px 4px;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.slot .n{font-family:var(--px);font-size:9px;color:var(--gry);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.slot.empty{border-style:dashed;color:#44434f;font-family:var(--px);justify-content:center;min-height:100px}
+.slot .gifbox{width:48px;height:48px}.slot .gifbox img{max-width:48px;max-height:48px}
+/* pc */
+.boxnav{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.boxnav .t{font-family:var(--px);font-size:12px}
+.boxnav .sp{flex:1}
+.boxnav .c{font-family:var(--px);font-size:10px;color:var(--gry)}
+.filters{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+.mon{border:1px solid var(--line);padding:8px;display:flex;flex-direction:column;gap:6px;cursor:pointer;background:none;text-align:left;font:inherit;color:inherit}
+.mon.sel{outline:2px solid var(--acc);outline-offset:-1px}
+.mon .nm{font-family:var(--px);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mon .lv{font-family:var(--px);font-size:9px;color:var(--lav);display:flex;justify-content:space-between}
+.tag{position:absolute;top:0;left:0;font-family:var(--px);font-size:8px;background:var(--acc);color:#000;padding:0 3px}
+.mon.ghost{border-style:dashed;opacity:.35;cursor:default;min-height:126px}
+/* detalhe */
+.det{display:flex;gap:14px;align-items:flex-start}
+.det .gifbox{width:80px;height:80px}.det .gifbox img{max-width:80px;max-height:80px}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px}
+dt{color:var(--gry)}dd{margin:0;font-weight:500}
+.small{font-size:12px;color:var(--gry);margin:10px 0 0}
+/* espécies */
+.species{display:flex;gap:10px;flex-wrap:wrap}
+.species div{display:flex;flex-direction:column;align-items:center;gap:4px;font-family:var(--px);font-size:8px;color:var(--gry)}
+.species .gifbox{width:44px;height:44px}.species .gifbox img{max-width:44px;max-height:44px}
+</style>
+</head>
+<body>
+<p class="note"><b>Proposta da Fase 1 · seção PC do painel.</b> A Biblioteca vira o <b>PC</b>: cada Pokémon é um indivíduo com nível, XP e histórico próprios, e pode haver dois da mesma espécie. As <b>espécies</b> (GIF + tipo) ficam separadas: enviar um GIF cria a espécie e um Pokémon dela no PC. Clique nos cards para ver o detalhe.</p>
+<div class="cols">
+  <div><div class="label">CELULAR (390)</div><div class="wrap phone" id="m"></div></div>
+  <div style="flex:1;min-width:520px;max-width:860px"><div class="label">COMPUTADOR</div><div class="wrap" id="d"></div></div>
+</div>
+<template id="tpl">
+  <h1>RELOGIO POKEMON</h1>
+  <section>
+    <h2>TIME ATIVO</h2>
+    <p class="hint">Até 6. Revezam na tela, um por hora. Escolha no PC quem entra.</p>
+    <div class="slots" data-slots></div>
+  </section>
+  <section>
+    <h2>PC<span class="sp"></span><small data-total></small></h2>
+    <p class="hint">Todos os seus Pokémon. Nível, XP e histórico ficam guardados aqui, dentro ou fora do time.</p>
+    <div class="boxnav"><button class="chip">&lt;</button><span class="t">CAIXA 1</span><span class="sp"></span><span class="c" data-count></span><button class="chip">&gt;</button></div>
+    <div class="filters"><button class="chip on">TODOS</button><button class="chip">NO TIME</button><button class="chip">MAIOR NIVEL</button><button class="chip">RECENTES</button></div>
+    <div class="grid" data-grid></div>
+  </section>
+  <section data-detail></section>
+  <section>
+    <h2>ESPECIES</h2>
+    <p class="hint">GIFs guardados no relógio. Enviar um GIF novo cria a espécie e coloca um Pokémon dela no PC. Mais tarde, os encontros sorteiam a partir daqui.</p>
+    <div class="species" data-species></div>
+    <div class="row"><button>+ ADICIONAR GIF</button></div>
+  </section>
+</template>
+<script>
+const G=id=>`../data/m/${id}.gif`;
+const TYPES={PSI:"Psíquico",ELE:"Elétrico",NOR:"Normal",FAN:"Fantasma"};
+const MONS=[
+  {uid:1,sp:"spoink",nick:"SPOINK",t:"PSI",lv:7,xp:76,team:1,caught:"12 nov 2026",total:496},
+  {uid:2,sp:"elekid",nick:"FAISCA",t:"ELE",lv:4,xp:14,team:2,caught:"12 nov 2026",total:134},
+  {uid:3,sp:"aipom",nick:"AIPOM",t:"NOR",lv:9,xp:150,team:3,caught:"12 nov 2026",total:870},
+  {uid:4,sp:"phantump",nick:"PHANTUMP",t:"FAN",lv:3,xp:24,team:4,caught:"14 nov 2026",total:84},
+  {uid:5,sp:"spoink",nick:"SPOINK",t:"PSI",lv:1,xp:3,team:0,caught:"28 nov 2026",total:3},
+  {uid:6,sp:"elekid",nick:"ELEKID",t:"ELE",lv:12,xp:90,team:0,caught:"20 nov 2026",total:1410},
+];
+const need=lv=>20*lv;
+let sel=1;
+function render(root){
+  const team=MONS.filter(m=>m.team).sort((a,b)=>a.team-b.team);
+  root.querySelector("[data-slots]").innerHTML=Array.from({length:6},(_,i)=>{const m=team[i];
+    return m?`<div class="slot"><div class="gifbox"><img alt="" src="${G(m.sp)}"></div><span class="n">${m.nick}</span></div>`:`<div class="slot empty">+</div>`}).join("");
+  root.querySelector("[data-total]").textContent=`${MONS.length} POKEMON`;
+  root.querySelector("[data-count]").textContent=`${MONS.length}/30`;
+  root.querySelector("[data-grid]").innerHTML=MONS.map(m=>`<button class="mon${m.uid===sel?" sel":""}" data-uid="${m.uid}" type="button">
+    <div class="gifbox">${m.team?'<span class="tag">TIME</span>':""}<img alt="" src="${G(m.sp)}"></div>
+    <span class="nm">${m.nick}</span><span class="lv"><span>${m.t}</span><span>LV ${m.lv}</span></span>
+    <div class="bar"><i style="width:${m.xp/need(m.lv)*100}%"></i></div></button>`).join("")
+    +Array.from({length:2},()=>`<div class="mon ghost"></div>`).join("");
+  const m=MONS.find(x=>x.uid===sel);
+  root.querySelector("[data-detail]").innerHTML=`<h2>${m.nick}<span class="sp"></span><small>CAIXA 1</small></h2>
+    <div class="det"><div class="gifbox"><img alt="" src="${G(m.sp)}"></div>
+    <dl><dt>Espécie</dt><dd>${m.sp[0].toUpperCase()+m.sp.slice(1)} · ${TYPES[m.t]}</dd>
+    <dt>Nível</dt><dd>${m.lv} · ${m.xp}/${need(m.lv)} XP</dd><dt>XP total</dt><dd>${m.total}</dd>
+    <dt>Capturado</dt><dd>${m.caught}</dd><dt>No time</dt><dd>${m.team?"sim, posição "+m.team:"não"}</dd></dl></div>
+    <div class="row">${m.team?'<button class="pri">TIRAR DO TIME</button>':'<button class="pri">COLOCAR NO TIME</button>'}<button>APELIDO</button><button>MOVER DE CAIXA</button><button class="del">SOLTAR</button></div>
+    <p class="small">Soltar pede confirmação e apaga só este Pokémon. A espécie (GIF) continua no relógio.</p>`;
+  const sp=[...new Set(MONS.map(x=>x.sp))];
+  root.querySelector("[data-species]").innerHTML=sp.map(s=>`<div><div class="gifbox"><img alt="" src="${G(s)}"></div>${s.toUpperCase().slice(0,8)}</div>`).join("");
+  root.querySelectorAll("[data-uid]").forEach(b=>b.onclick=()=>{sel=+b.dataset.uid;renderAll();});
+}
+function renderAll(){for(const id of ["m","d"])render(document.getElementById(id));}
+for(const id of ["m","d"])document.getElementById(id).appendChild(document.getElementById("tpl").content.cloneNode(true));
+renderAll();
+</script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 # Relógio Pokémon
 
 Firmware para o Smart Weather Clock PRO (ESP-12F / ESP8266 com tela de 240×240).
-Mostra a hora, o clima, as tarefas do Notion e um time de até 6 Pokémon em GIF que ganham XP.
+Mostra a hora, o clima, as tarefas do Notion e um time de até 6 Pokémon em GIF que ganham XP. Tem modo foco em forma de batalha, Pokémon selvagens para capturar e 8 ginásios com insígnias.
 
 ## Instalar pela primeira vez (adaptador USB-serial)
 
@@ -21,21 +21,37 @@ Ligação, com a antena do módulo para cima (fileira do lado do USB-C, de cima 
 Passo a passo completo em [`firmware/COMANDOS.txt`](firmware/COMANDOS.txt). O comando principal:
 
 ```bash
-esptool --port COM7 --before no-reset --baud 115200 write-flash 0x0 relogio-pokemon-v1.2.0.bin 0x200000 relogio-pokemon-v1.2.0-dados.bin
+esptool --port COM7 --before no-reset --baud 115200 write-flash 0x0 relogio-pokemon-v1.5.0.bin 0x200000 relogio-pokemon-v1.5.0-dados.bin
 ```
 
-Na primeira vez, o relógio cria a rede **Relogio-Pokemon**. Conecte nela, abra `192.168.4.1` e configure o Wi-Fi (2,4 GHz) e o token do Notion.
+Na primeira vez, o relógio cria a rede **Relogio-Pokemon**. Conecte nela, abra `192.168.4.1` e configure o Wi-Fi (2,4 GHz), o token do Notion e a **senha do painel**.
 
 ## Atualizar depois (Wi-Fi)
 
-No painel do relógio, em "Atualizar firmware", envie o arquivo `.bin.gz` (compactado). Ele cabe no espaço livre; o `.bin` comum não cabe.
+No painel do relógio, na seção "Atualizar firmware", envie o arquivo `.bin.gz` (compactado). Ele cabe no espaço livre; o `.bin` comum não cabe.
+
+## Segurança
+
+- **Senha do painel** (usuário `admin`, 8 caracteres ou mais). Enquanto não existir, o painel fica aberto e mostra um aviso. Com ela definida, a rede Relogio-Pokemon (quando o relógio fica sem Wi-Fi) também passa a pedir essa senha. Esquecer a senha exige regravar pelo cabo.
+- O painel só responde pelo IP do relógio (ou pelo nome `relogio-pokemon`) e as ações exigem um cabeçalho que outros sites não conseguem enviar.
+- Mais de 10 senhas erradas em 1 minuto bloqueiam o painel até o minuto acabar.
+- A conexão com o Notion confere o certificado do servidor (raízes em `src/certs.h`). Sem a hora sincronizada, o relógio não chama o Notion. Se o Notion trocar para uma emissora que não está na lista, o painel mostra "Certificado/TLS recusado": atualize `tools/build_certs.py` e o firmware.
 
 ## Regras
 
 - Tarefas: todas as tarefas não finalizadas da base do Notion. Uma por vez, trocando a cada 5 minutos. Urgentes primeiro.
-- Pokémon: um por hora, na ordem do time. Novos GIFs e o time são trocados pelo painel web do relógio.
-- XP: tarefa concluída dá +10 XP para todo o time. Clima do tipo dá +5 XP para quem estava na tela naquela hora.
-- Nível: precisa de 20 × nível atual de XP.
+- Pokémon: um por hora, na ordem do time (até 6).
+- PC: todos os seus Pokémon (até 60, em 2 caixas de 30). Cada um guarda nível, XP, XP total, data de captura e apelido, dentro ou fora do time. Soltar apaga só aquele Pokémon.
+- Espécies: os GIFs guardados no relógio (até 40), cada um com um tipo. Enviar um GIF novo pelo painel cria a espécie e coloca um Pokémon dela no PC. Ao atualizar da v1.3, os dados antigos são convertidos sozinhos.
+- Tarefa concluída: +10 XP para todo o time. Conta quando a tarefa é marcada como Finalizado e estava aberta na busca anterior. Tarefa apagada, movida ou de outra base não conta, e a mesma tarefa não conta duas vezes. Trocar a base no painel recomeça a contagem do zero.
+- Clima do tipo: +5 XP para o Pokémon na tela quando o clima combina com o tipo dele por 30 minutos dentro da mesma hora. Vale uma vez por hora; se o Pokémon da tela mudar, a contagem recomeça para o novo. Clima sem atualizar há mais de 45 minutos não conta.
+- Nível: precisa de 20 × nível atual de XP. Não há nível máximo.
+- Pokémon inicial: numa instalação nova, o relógio sorteia uma das espécies e começa só com ela. As outras aparecem como Pokémon selvagens.
+- Foco: começa pelo painel ou pelo Modo Foco do iPhone (veja `ATALHOS-IPHONE.md`), de 5 a 120 minutos. O Pokémon na tela entra em batalha; a vida do adversário cai conforme o tempo passa. Terminar dá 1 XP por minuto + 10, uma Pokébola e um dia na sequência, e o adversário fica 60 minutos esperando captura. Desistir faz o Pokémon desmaiar: sem XP, e a sequência volta a zero.
+- Pokémon selvagens: aparecem ao vencer um foco, ao concluir tarefas (30% por tarefa) e de surpresa na virada da hora, das 8h às 21h (15%). Ficam 30 minutos. Espécies que combinam com o clima aparecem mais. Captura pelo painel, gastando uma Pokébola: a chance sobe com o nível do seu time e é maior para quem foi vencido no foco. Se escapar, metade das vezes ele foge.
+- Pokébolas: começa com 5. +1 por tarefa concluída, +1 por foco vencido, +3 por ginásio.
+- Ginásios: 8, em ordem (Normal, Planta, Água, Fogo, Elétrico, Psíquico, Gelo, Fantasma). O ginásio N pede um Pokémon de nível 5 + 3×(N−1) no time, 2×N focos concluídos e a insígnia anterior. A batalha é um foco de 50 minutos contra um líder do tipo do ginásio; terminar vale a insígnia, 30 XP de bônus e 3 Pokébolas.
+- Cartão de treinador: aparece na tela por 15 segundos no minuto 30 de cada hora, com insígnias, Pokédex, Pokébolas, focos e sequência.
 
 | Tipo | Ganha XP quando |
 |---|---|
@@ -52,6 +68,7 @@ No painel do relógio, em "Atualizar firmware", envie o arquivo `.bin.gz` (compa
 
 ```bash
 python3 tools/build_assets.py   # gera src/panel_gz.h e a pasta data/ (GIFs)
+python3 tools/build_certs.py    # gera src/certs.h (raízes para validar o Notion); só quando mudar a lista
 pio run                         # compila o programa
 pio run -t buildfs              # gera a imagem da memória de arquivos
 gzip -9 -k .pio/build/relogio/firmware.bin   # arquivo para atualizar pelo Wi-Fi

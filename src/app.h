@@ -2,14 +2,29 @@
 #include <Arduino.h>
 #include <TFT_eSPI.h>
 
-#define FW_VERSION "1.2.0"
+#define FW_VERSION "1.5.0"
 #define MAX_TASKS 24
 #define MAX_TEAM 6
-#define MAX_MONS 24
+#define MAX_SPECIES 40  // GIFs diferentes guardados no relógio
+#define MAX_MONS 60     // Pokémon no PC (2 caixas de 30)
+#define BOX_SIZE 30
+#define MAX_BOXES 2
+#define MAX_OPEN 120   // tarefas abertas lembradas (para saber o que foi concluído)
+#define MAX_DONE 64    // tarefas que já deram XP (evita contar duas vezes)
+#define WX_MATCH_MIN 30  // minutos de clima do tipo, na mesma hora, para ganhar o XP
+#define GYM_COUNT 8
+#define GYM_MINUTES 50   // batalha de ginásio = foco de 50 min
+#define BALLS_START 5
+#define DEX_SEEN 1
+#define DEX_CAUGHT 2
+#define ENC_RANDOM 0     // origem do encontro: surpresa
+#define ENC_TASK 1       //   tarefa concluída
+#define ENC_FOCUS 2      //   adversário vencido no foco
 #define BL_PIN 5
 
 struct Config {
   String ssid, pass, token, dsId, actDs, city;
+  String adminPass;        // senha do painel (usuário "admin"); vazia = painel aberto
   float lat = -23.55f, lon = -46.63f;
   uint8_t bright = 80;     // 0..100
   bool blInvert = true;    // luz de fundo ligada em nível baixo
@@ -17,60 +32,162 @@ struct Config {
 };
 
 struct Task { uint32_t h; char name[56]; bool urgent; };
-struct Mon { char id[16]; char type[4]; uint16_t lv; uint16_t xp; };
+// Espécie: o GIF (/m/<id>.gif) e o tipo. Vários Pokémon podem ser da mesma espécie.
+struct Species { char id[16]; char type[4]; uint8_t dex; };  // dex: DEX_SEEN | DEX_CAUGHT
+// Um Pokémon do PC. O nível e o XP ficam com ele, dentro ou fora do time.
+struct Mon {
+  uint16_t uid;       // identificador fixo (nunca reaproveitado)
+  char sp[16];        // espécie
+  char nick[12];      // apelido em maiúsculas; vazio = nome da espécie
+  uint8_t box;        // caixa do PC (0..MAX_BOXES-1)
+  uint16_t lv;
+  uint32_t xp;        // XP dentro do nível atual
+  uint32_t total;     // XP ganho desde a captura
+  uint32_t caught;    // data da captura (epoch); 0 = desconhecida
+};
 struct Activity { char id[40]; char tipo[24]; int minutes; };
 struct Weather {
   bool ok = false; float temp = 0; int code = -1; bool isDay = true;
   float tMax0 = 0, tMin0 = 0; int rain0 = 0; float tMax1 = 0; int rain1 = 0;
+  uint32_t at = 0;  // millis() da última leitura boa
+};
+
+// Tarefas abertas vistas na última busca e tarefas que já deram XP.
+struct TaskState {
+  uint32_t since = 0;  // procurar conclusões editadas a partir daqui (epoch)
+  uint16_t nOpen = 0, nDone = 0;
+  uint32_t open[MAX_OPEN];
+  uint32_t done[MAX_DONE];
+};
+
+// Clima da hora atual para o Pokémon na tela.
+struct HourTrack {
+  uint32_t hourKey = 0;  // epoch / 3600
+  uint16_t mon = 0;      // uid do Pokémon na tela
+  uint8_t match = 0;     // minutos em que o clima combinou
+  bool paid = false;
 };
 
 extern Config cfg;
 extern Task tasks[MAX_TASKS];
 extern int taskCount;
 extern bool tasksOk;
+extern Species species[MAX_SPECIES];
+extern int speciesCount;
 extern Mon mons[MAX_MONS];
 extern int monCount;
-extern char team[MAX_TEAM][16];
+extern uint16_t team[MAX_TEAM];  // uids, na ordem de revezamento
 extern int teamCount;
 extern Weather wx;
 extern TFT_eSPI tft;
 extern bool apMode;
+extern char notionErr[48];
+extern bool starterNew;     // o Pokémon inicial acabou de ser sorteado (instalação nova)
+
+// Treinador: Pokébolas, insígnias e estatísticas.
+struct Trainer {
+  uint32_t balls = BALLS_START;
+  uint32_t focusDone = 0, focusMin = 0, focusFail = 0;
+  uint32_t tasksDone = 0, caught = 0;
+  uint16_t streak = 0, bestStreak = 0;  // dias seguidos com foco vencido
+  uint32_t lastFocusDay = 0;
+  uint8_t badges = 0;                   // bit g = insígnia do ginásio g
+};
+// Sessão de foco = batalha. O adversário perde vida conforme o tempo passa.
+struct Focus {
+  bool active = false;
+  uint32_t start = 0;
+  uint16_t minutes = 0;
+  uint16_t uid = 0;       // quem batalha
+  char foe[16] = "";      // espécie do adversário
+  uint16_t foeLv = 1;
+  int8_t gym = -1;        // -1 = foco comum; 0..7 = ginásio
+};
+// Pokémon selvagem esperando captura.
+struct Encounter {
+  bool active = false;
+  char sp[16] = "";
+  uint16_t lv = 1;
+  uint32_t until = 0;     // epoch em que ele vai embora
+  uint8_t src = ENC_RANDOM;
+};
+extern Trainer trainer;
+extern Focus focus;
+extern Encounter enc;
+extern const char* GYM_TYPES[GYM_COUNT];  // último erro do Notion (vazio se a última chamada deu certo)
 
 // store.cpp
 void storeInit();
 void loadConfig();
 bool saveConfig();
-void loadMons();
+void loadMons();        // espécies, PC e time (converte o formato antigo)
 bool saveMons();
+bool saveSpecies();
 bool saveTeam();
-Mon* findMon(const char* id);
-bool addMon(const char* id, const char* type);
-bool removeMon(const char* id);
-int loadPrevIds(uint32_t* out, int max);
-void savePrevIds(const uint32_t* ids, int n);
-void installDefaultMons();
-String monPath(const char* id);
+Species* findSpecies(const char* id);
+bool upsertSpecies(const char* id, const char* type);  // cria ou troca o tipo
+int speciesUse(const char* id);                        // quantos Pokémon são dessa espécie
+bool removeSpecies(const char* id);                    // só se nenhum Pokémon usa
+Mon* findMon(uint16_t uid);
+Mon* addMon(const char* sp);                           // novo Pokémon nível 1 no PC; nullptr se cheio
+bool releaseMon(uint16_t uid);                         // solta (apaga) o Pokémon
+int teamPos(uint16_t uid);                             // posição no time ou -1
+int boxCount(uint8_t box);
+const char* monType(const Mon* m);
+String monName(const Mon* m);
+bool loadTaskState(TaskState& s);   // false = nunca buscou
+void saveTaskState(const TaskState& s);
+void resetTaskState();
+bool loadBlob(const char* path, uint32_t ver, void* data, size_t len);
+void saveBlob(const char* path, uint32_t ver, const void* data, size_t len);
+bool loadHourTrack(HourTrack& h);
+void saveHourTrack(const HourTrack& h);
+String monPath(const char* speciesId);
 
 // net.cpp
 bool fetchTasks(int* completedOut);
+void forgetTaskState();  // esquece abertas/concluídas (ao trocar a base)
 bool fetchWeather();
 int fetchActivities(Activity* out, int max);   // -1 = erro
 bool markActivity(const char* id, int xp);
 bool createActivity(const char* tipo, int minutes, int xp);
 
 // game.cpp
-int needXp(int lv);
-bool awardMon(Mon* m, int xp);
+uint32_t needXp(uint16_t lv);
+bool awardMon(Mon* m, uint32_t xp);
 int awardTeam(int xp);  // devolve quantos subiram de nível
-const char* currentMonId(int hour);
+Mon* currentMon(int hour);
 bool weatherMatches(const char* type, int hour);
 const char* typeLabel(const char* type);
 bool validActivity(const char* tipo);
 int activityXp(int minutes);
 int awardActivity(const char* tipo, int minutes, int* xpOut);  // devolve quantos subiram de nível
+// Chamar sempre; conta um minuto por vez. Devolve o XP dado agora (0 se nada) e quem ganhou.
+int weatherTick(Mon** monOut, bool* upOut);
+
+// quest.cpp: foco, encontros, ginásios
+void questInit();
+void questTick();                          // chamar sempre no loop
+void saveTrainer();
+bool focusStart(int minutes, int gym, String& err);
+void focusStop();                          // desistir: o Pokémon desmaia
+uint32_t focusRemaining();                 // segundos
+int focusRewardXp();
+void onTasksDone(int n);                   // Pokébolas e chance de encontro
+int catchChance();                         // 0..100
+int encounterCatch(String& err, uint16_t* uidOut);  // 1 capturou, 0 escapou, -1 fugiu, -2 erro
+void encounterRun();
+uint16_t gymMinLv(int g);
+uint16_t gymMinFocus(int g);
+bool gymWon(int g);
+bool gymOpen(int g, String* why);
+uint16_t streakNow();
+uint16_t teamMaxLv();
 
 // ui.cpp
 void uiInit();
+void uiRefreshData();
+void uiStarter(const Mon* m);   // apresenta o Pokémon inicial
 void uiSetBacklight();
 void uiMessage(const String& l1, const String& l2, const String& l3);
 void uiDrawAll();

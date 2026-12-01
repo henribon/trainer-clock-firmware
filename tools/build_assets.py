@@ -1,4 +1,4 @@
-"""Gera src/panel_gz.h (painel compactado, vai no programa) e a pasta data/ com os GIFs (memória de arquivos).
+"""Gera src/panel_gz.h (painel compactado, vai no programa) e a pasta data/ com os GIFs e as espécies (memória de arquivos).
 
 Uso: python3 tools/build_assets.py
 Depois: pio run -t buildfs. Os GIFs originais ficam em assets/mons/<nome>.gif; o tipo de cada um está em DEFAULTS.
@@ -58,11 +58,15 @@ def main():
     for name, typ in DEFAULTS:
         gif = to_clock_gif(ROOT / "assets/mons" / f"{name}.gif")
         (data / "m" / f"{name}.gif").write_bytes(gif)
-        mons.append({"id": name, "type": typ, "lv": 1, "xp": 0})
+        mons.append((name, typ))
         print(f"{name}: {len(gif)} bytes")
     import json
-    (data / "mons.json").write_text(json.dumps(mons), encoding="utf-8")
-    (data / "team.txt").write_text(",".join(n for n, _ in DEFAULTS), encoding="utf-8")
+    # Só as espécies: sem PC nem time, o relógio sorteia o Pokémon inicial na primeira vez que liga.
+    species = [{"id": n, "type": t, "d": 0} for n, t in mons]
+    (data / "species.json").write_text(json.dumps(species), encoding="utf-8")
+    for old in ("mons.json", "team.txt"):
+        if (data / old).exists():
+            (data / old).unlink()
     print(f"painel compactado: {len(html)} bytes")
 
 

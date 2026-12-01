@@ -5,11 +5,13 @@
 #include <WiFiClientSecureBearSSL.h>
 #include <ArduinoJson.h>
 #include <time.h>
+#include "certs.h"
 
 Task tasks[MAX_TASKS];
 int taskCount = 0;
 bool tasksOk = false;
 Weather wx;
+char notionErr[48] = "";
 
 static uint32_t fnv1a(const char* s) {
   uint32_t h = 2166136261u;
@@ -17,12 +19,19 @@ static uint32_t fnv1a(const char* s) {
   return h;
 }
 
+static bool timeValid() { return time(nullptr) > 1700000000; }
+
 // Uma chamada à API do Notion. Se `out` vier, lê a resposta (com filtro opcional).
+// O certificado do servidor é conferido contra as raízes de certs.h; sem hora certa não dá
+// para validar, então nem tenta (o token nunca sai por uma conexão não verificada).
 static int notionCall(const char* method, const String& path, const String& body,
                       JsonDocument* out = nullptr, JsonDocument* filter = nullptr) {
   if (WiFi.status() != WL_CONNECTED || cfg.token.length() < 10) return -1;
+  if (!timeValid()) { strlcpy(notionErr, "Hora ainda não sincronizada", sizeof(notionErr)); return -1; }
+  BearSSL::X509List cas;  // declarado antes do client: precisa viver mais que ele
+  for (const CaCert& c : CA_CERTS) cas.append(c.der, c.len);
   BearSSL::WiFiClientSecure client;
-  client.setInsecure();
+  client.setTrustAnchors(&cas);
   if (client.probeMaxFragmentLength("api.notion.com", 443, 1024)) client.setBufferSizes(1024, 1024);
   else client.setBufferSizes(16384, 1024);
   HTTPClient http;
@@ -40,57 +49,146 @@ static int notionCall(const char* method, const String& path, const String& body
     if (err) { Serial.printf("[notion] JSON: %s\n", err.c_str()); code = -2; }
   }
   http.end();
-  if (code != 200) Serial.printf("[notion] %s %s -> %d\n", method, path.c_str(), code);
+  if (code == 200) notionErr[0] = 0;
+  else if (code == -2) strlcpy(notionErr, "Resposta do Notion incompleta", sizeof(notionErr));
+  else if (code == 401) strlcpy(notionErr, "Token do Notion recusado (401)", sizeof(notionErr));
+  else if (code > 0) snprintf(notionErr, sizeof(notionErr), "Notion respondeu %d", code);
+  else {
+    int se = client.getLastSSLError();
+    if (se) snprintf(notionErr, sizeof(notionErr), "Certificado/TLS recusado (erro %d)", se);
+    else snprintf(notionErr, sizeof(notionErr), "Sem conexão com o Notion (%d)", code);
+  }
+  if (code != 200) Serial.printf("[notion] %s %s -> %d (%s)\n", method, path.c_str(), code, notionErr);
   return code;
+}
+
+// ---------- tarefas ----------
+// Conclusão = tarefa marcada como Finalizado, editada desde a última busca, que estava aberta
+// na busca anterior e ainda não deu XP. Tarefa apagada, movida ou de outra base não conta.
+static TaskState ts;
+static bool tsLoaded = false, tsFresh = false;
+
+void forgetTaskState() { resetTaskState(); tsLoaded = false; }
+
+static bool inList(const uint32_t* a, int n, uint32_t h) {
+  for (int i = 0; i < n; i++) if (a[i] == h) return true;
+  return false;
+}
+
+static void pushDone(uint32_t h) {
+  if (ts.nDone == MAX_DONE) { memmove(ts.done, ts.done + 1, (MAX_DONE - 1) * 4); ts.nDone--; }
+  ts.done[ts.nDone++] = h;
+}
+
+static String isoTime(time_t t) {
+  struct tm g; gmtime_r(&t, &g);
+  char b[24]; strftime(b, sizeof(b), "%Y-%m-%dT%H:%M:%SZ", &g);
+  return b;
+}
+
+static bool queryTasks(const String& filterJson, const String& cursor, int pageSize, JsonDocument& doc, JsonDocument& filter) {
+  String body = String(F("{\"filter\":")) + filterJson + F(",\"page_size\":") + pageSize;
+  if (cursor.length()) body += String(F(",\"start_cursor\":\"")) + cursor + "\"";
+  body += "}";
+  return notionCall("POST", "data_sources/" + cfg.dsId + "/query", body, &doc, &filter) == 200;
+}
+
+// Lê has_more/next_cursor. Devolve true se esta era a última página.
+static bool lastPage(JsonDocument& doc, String& cursor) {
+  if (!(doc["has_more"] | false)) return true;
+  cursor = doc["next_cursor"] | "";
+  return false;
 }
 
 bool fetchTasks(int* completedOut) {
   *completedOut = 0;
+  if (!tsLoaded) { tsFresh = !loadTaskState(ts); tsLoaded = true; }
+  time_t started = time(nullptr);
+
+  // 1) Todas as tarefas abertas (até MAX_OPEN). As urgentes têm prioridade para ir à tela.
   JsonDocument filter;
   JsonObject r = filter["results"].add<JsonObject>();
   r["id"] = true;
   r["properties"]["Nome"]["title"][0]["plain_text"] = true;
   r["properties"]["Etapa"]["status"]["name"] = true;
-  JsonDocument doc;
-  int code = notionCall("POST", "data_sources/" + cfg.dsId + "/query",
-                        F("{\"filter\":{\"property\":\"Finalizado\",\"checkbox\":{\"equals\":false}},\"page_size\":24}"),
-                        &doc, &filter);
-  if (code != 200) return false;
+  filter["has_more"] = true;
+  filter["next_cursor"] = true;
 
   static Task fresh[MAX_TASKS];
-  int n = 0;
-  for (JsonObject res : doc["results"].as<JsonArray>()) {
-    if (n >= MAX_TASKS) break;
-    String name;
-    for (JsonObject t : res["properties"]["Nome"]["title"].as<JsonArray>()) name += t["plain_text"].as<const char*>();
-    name.trim();
-    if (!name.length()) continue;
-    Task& t = fresh[n++];
-    t.h = fnv1a(res["id"] | "");
-    strlcpy(t.name, asciiUpper(name).c_str(), sizeof(t.name));
-    const char* st = res["properties"]["Etapa"]["status"]["name"] | "";
-    t.urgent = !strcmp(st, "Urgente");
+  static uint32_t openNow[MAX_OPEN];
+  int n = 0, nOpen = 0, pages = 0;
+  bool complete = false;
+  String cursor;
+  const String openFilter = F("{\"property\":\"Finalizado\",\"checkbox\":{\"equals\":false}}");
+  while (nOpen < MAX_OPEN) {
+    JsonDocument doc;
+    if (!queryTasks(openFilter, cursor, MAX_TASKS, doc, filter)) break;
+    pages++;
+    for (JsonObject res : doc["results"].as<JsonArray>()) {
+      uint32_t h = fnv1a(res["id"] | "");
+      if (nOpen < MAX_OPEN) openNow[nOpen++] = h;
+      String name;
+      for (JsonObject t : res["properties"]["Nome"]["title"].as<JsonArray>()) name += t["plain_text"].as<const char*>();
+      name.trim();
+      if (!name.length()) continue;
+      const char* st = res["properties"]["Etapa"]["status"]["name"] | "";
+      bool urgent = !strcmp(st, "Urgente");
+      int slot = n < MAX_TASKS ? n++ : -1;
+      if (slot < 0 && urgent)  // lista cheia: urgente toma o lugar da última não urgente
+        for (int i = MAX_TASKS - 1; i >= 0; i--) if (!fresh[i].urgent) { slot = i; break; }
+      if (slot < 0) continue;
+      Task& t = fresh[slot];
+      t.h = h;
+      strlcpy(t.name, asciiUpper(name).c_str(), sizeof(t.name));
+      t.urgent = urgent;
+    }
+    if (lastPage(doc, cursor)) { complete = true; break; }
+    if (!cursor.length()) break;
+    yield();
   }
+  if (!pages) return false;
 
   // urgentes primeiro, mantendo a ordem do Notion
   taskCount = 0;
   for (int pass = 0; pass < 2; pass++)
     for (int i = 0; i < n; i++) if (fresh[i].urgent == (pass == 0)) tasks[taskCount++] = fresh[i];
-
-  // tarefas que sumiram da lista = concluídas
-  static uint32_t prev[MAX_TASKS];
-  int pn = loadPrevIds(prev, MAX_TASKS);
-  if (pn > 0) {
-    for (int i = 0; i < pn; i++) {
-      bool still = false;
-      for (int j = 0; j < taskCount; j++) if (tasks[j].h == prev[i]) still = true;
-      if (!still) (*completedOut)++;
-    }
-  }
-  static uint32_t now[MAX_TASKS];
-  for (int i = 0; i < taskCount; i++) now[i] = tasks[i].h;
-  savePrevIds(now, taskCount);
   tasksOk = true;
+
+  // 2) Conclusões desde a última busca (a primeira busca só registra o estado)
+  if (!tsFresh && ts.since) {
+    JsonDocument f2;
+    f2["results"][0]["id"] = true;
+    f2["has_more"] = true;
+    f2["next_cursor"] = true;
+    // 2 min de folga: o Notion arredonda a hora de edição para o minuto
+    String doneFilter = String(F("{\"and\":[{\"property\":\"Finalizado\",\"checkbox\":{\"equals\":true}},"
+                                 "{\"timestamp\":\"last_edited_time\",\"last_edited_time\":{\"on_or_after\":\""))
+                        + isoTime(ts.since - 120) + "\"}}]}";
+    bool doneOk = false;
+    cursor = "";
+    for (int page = 0; page < 4; page++) {
+      JsonDocument doc;
+      if (!queryTasks(doneFilter, cursor, 25, doc, f2)) break;
+      for (JsonObject res : doc["results"].as<JsonArray>()) {
+        uint32_t h = fnv1a(res["id"] | "");
+        if (inList(ts.open, ts.nOpen, h) && !inList(ts.done, ts.nDone, h)) { (*completedOut)++; pushDone(h); }
+      }
+      if (lastPage(doc, cursor)) { doneOk = true; break; }
+      if (!cursor.length()) break;
+      yield();
+    }
+    // se falhou no meio, a próxima busca repete a mesma janela (a lista done evita contar duas vezes)
+    if (doneOk) ts.since = started;
+  }
+
+  // 3) Guarda as abertas de agora. Se a lista veio incompleta, mantém também as antigas.
+  if (!complete)
+    for (int i = 0; i < ts.nOpen && nOpen < MAX_OPEN; i++)
+      if (!inList(openNow, nOpen, ts.open[i])) openNow[nOpen++] = ts.open[i];
+  memcpy(ts.open, openNow, nOpen * 4);
+  ts.nOpen = nOpen;
+  if (tsFresh || !ts.since) { ts.since = started; tsFresh = false; }
+  saveTaskState(ts);
   return true;
 }
 
@@ -123,6 +221,7 @@ bool fetchWeather() {
   wx.tMax1 = doc["daily"]["temperature_2m_max"][1] | 0.0f;
   wx.rain1 = doc["daily"]["precipitation_probability_max"][1] | 0;
   wx.ok = true;
+  wx.at = millis();
   return true;
 }
 

@@ -4,10 +4,8 @@
 #include <time.h>
 
 bool apMode = false;
-void uiRefreshData();
 
 static uint32_t lastTasks = 0, lastWx = 0;
-static int prevHour = -1;
 static bool forceFetch = false;
 void requestFetch() { forceFetch = true; }
 
@@ -24,7 +22,9 @@ static void startWifi() {
   }
   apMode = true;
   WiFi.mode(WIFI_AP);
-  WiFi.softAP("Relogio-Pokemon");
+  // Com senha do painel definida, a rede de configuração também fica protegida por ela
+  if (cfg.adminPass.length() >= 8) WiFi.softAP("Relogio-Pokemon", cfg.adminPass.c_str());
+  else WiFi.softAP("Relogio-Pokemon");
 }
 
 static void doFetchTasks() {
@@ -34,8 +34,9 @@ static void doFetchTasks() {
   uiRefreshData();
   if (ok && done > 0) {
     int ups = awardTeam(10 * done);
+    onTasksDone(done);  // +1 Pokébola por tarefa e chance de encontro
     uiRefreshData();
-    uiToast(ups ? String("LEVEL UP! +") + (10 * done) + " XP TODOS" : String("TAREFA FEITA! +") + (10 * done) + " XP TODOS");
+    uiToast(ups ? String("LEVEL UP! +") + (10 * done) + " XP TODOS" : String("TAREFA FEITA! +") + (10 * done) + " XP +" + done + " PB");
   }
 }
 
@@ -69,15 +70,16 @@ void setup() {
   storeInit();
   Serial.println(F("[relogio] arquivos ok"));
   loadConfig();
-  installDefaultMons();
   loadMons();
-  Serial.printf("[relogio] %d pokemon, time %d\n", monCount, teamCount);
+  questInit();
+  Serial.printf("[relogio] %d pokemon, time %d, pokebolas %u\n", monCount, teamCount, trainer.balls);
   // Wi-Fi e painel antes da tela: se a tela travar, o painel continua acessível
   startWifi();
   Serial.printf("[relogio] wifi: %s ip %s\n", apMode ? "AP" : "STA", (apMode ? WiFi.softAPIP() : WiFi.localIP()).toString().c_str());
   webInit();
   Serial.println(F("[relogio] painel ok"));
   uiInit();
+  if (starterNew) uiStarter(&mons[0]);
   if (apMode) uiMessage("CONFIGURAR WI-FI", "CONECTE NA REDE RELOGIO-POKEMON", "E ABRA 192.168.4.1");
   else uiMessage("RELOGIO POKEMON", "v" FW_VERSION, "CONECTADO");
   configTime("<-03>3", "pool.ntp.org", "time.google.com");
@@ -93,15 +95,13 @@ void setup() {
     lastTasks = millis();
     Serial.printf("[relogio] pronto, heap %u\n", ESP.getFreeHeap());
   }
-  time_t now = time(nullptr);
-  struct tm t; localtime_r(&now, &t);
-  prevHour = t.tm_hour;
 }
 
 void loop() {
   webLoop();
   if (apMode) { delay(2); return; }
   uiLoop();
+  questTick();
   uint32_t ms = millis();
   if (forceFetch || ms - lastTasks > 5UL * 60 * 1000) {
     forceFetch = false;
@@ -113,25 +113,12 @@ void loop() {
     lastWx = ms;
     if (fetchWeather()) uiRefreshData();
   }
-  // XP de clima: na virada da hora, vale para quem estava na tela
-  static uint32_t lastHourCheck = 0;
-  if (ms - lastHourCheck > 1000) {
-    lastHourCheck = ms;
-    time_t now = time(nullptr);
-    if (now > 1700000000) {
-      struct tm t; localtime_r(&now, &t);
-      if (prevHour >= 0 && t.tm_hour != prevHour) {
-        const char* id = currentMonId(prevHour);
-        Mon* m = id ? findMon(id) : nullptr;
-        if (m && weatherMatches(m->type, prevHour)) {
-          bool up = awardMon(m, 5);
-          saveMons();
-          uiRefreshData();
-          uiToast(up ? asciiUpper(String(m->id)) + " SUBIU DE NIVEL!" : asciiUpper(String(m->id)) + " +5 XP DE CLIMA");
-        }
-      }
-      prevHour = t.tm_hour;
-    }
+  // XP de clima: conta os minutos em que o clima combina com quem está na tela
+  Mon* wxMon; bool wxUp;
+  if (int xp = weatherTick(&wxMon, &wxUp)) {
+    uiRefreshData();
+    String nm = monName(wxMon);
+    uiToast(wxUp ? nm + " SUBIU DE NIVEL!" : nm + " +" + xp + " XP DE CLIMA");
   }
   if (WiFi.status() != WL_CONNECTED) {
     static uint32_t lastRetry = 0;
