@@ -95,6 +95,11 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:1
 .spc .i small{color:var(--gry);font-size:9px}.spc select{padding:3px;font-size:11px}.spc button{padding:3px 6px;font-size:9px}
 .nickrow{display:flex;gap:8px;margin-top:10px}.nickrow input{max-width:180px}
 [hidden]{display:none!important}
+.starters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+@media (max-width:560px){.starters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.starters .mon{align-items:center;text-align:center}
+.starters .gifbox{width:72px;height:72px;place-items:center}.starters .gifbox img{max-width:72px;max-height:72px}
+.starters small{font-size:11px;color:var(--gry)}
 .battle{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center}
 .battle .side{display:flex;gap:12px;align-items:center}
 .battle .who{font-family:var(--px);font-size:11px;display:flex;flex-direction:column;gap:4px}
@@ -250,9 +255,11 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:1
 
   <section>
     <h2>RECOMECAR JORNADA</h2>
-    <p class="hint">Apaga o PC, o time, as Pokébolas, as insígnias e a Pokédex. O painel sorteia um Pokémon inicial entre todos os 1025 (só primeiras formas, nunca uma evolução), busca o GIF animado e o tipo na PokeAPI e envia para o relógio. Wi-Fi, Notion e os GIFs que já estão no relógio continuam. Não dá para desfazer.</p>
-    <div class="add" id="starterPrev" hidden style="margin-top:10px"><div class="prev" id="starterImg"></div><div><div class="nm" id="starterName" style="font-family:var(--px);font-size:14px"></div><p class="hint" id="starterInfo" style="margin:6px 0 0"></p></div></div>
-    <div class="row"><button class="del" id="resetBtn" type="button">Recomeçar jornada</button><span class="msg" id="resetMsg"></span></div>
+    <p class="hint">Apaga o PC, o time, as Pokébolas, as insígnias e a Pokédex e começa de novo com um inicial escolhido por você entre 6 sorteados de todos os 1025 (só primeiras formas, nunca uma evolução). O GIF animado e o tipo vêm da PokeAPI. Wi-Fi, Notion e os GIFs que já estão no relógio continuam. Nada é apagado até você confirmar a escolha.</p>
+    <div class="starters" id="starters" hidden></div>
+    <div class="row"><button class="del" id="resetBtn" type="button">Recomeçar jornada</button>
+      <button class="pri" id="startGo" type="button" hidden></button><button id="reroll" type="button" hidden>Sortear outros 6</button><button id="startCancel" type="button" hidden>Cancelar</button>
+      <span class="msg" id="resetMsg"></span></div>
   </section>
 
   <section>
@@ -472,45 +479,63 @@ const MAX_DEX=1025;
 // 18 tipos dos jogos -> 8 tipos do relógio (o primeiro tipo que tiver correspondente vale)
 const TYPE_MAP={fire:"FOG",water:"AGU",grass:"PLA",bug:"PLA",electric:"ELE",ghost:"FAN",dark:"FAN",psychic:"PSI",fairy:"PSI",ice:"GEL"};
 // Regra do inicial: nunca uma evolução (só quem não evolui de nenhum outro: Bulbasaur sim, Ivysaur não).
-async function randomPokemon(){
-  for(let tries=0;tries<25;tries++){
-    const n=1+Math.floor(Math.random()*MAX_DEX);
-    try{
-      const rs=await fetch(`https://pokeapi.co/api/v2/pokemon-species/${n}`);if(!rs.ok)continue;
-      if((await rs.json()).evolves_from_species)continue;  // é evolução: sorteia de novo
-      const r=await fetch(`https://pokeapi.co/api/v2/pokemon/${n}`);if(!r.ok)continue;
-      const p=await r.json();const sp=p.sprites||{};
-      const url=sp.other?.showdown?.front_default||sp.versions?.["generation-v"]?.["black-white"]?.animated?.front_default;
-      if(!url)continue;
-      const g=await fetch(url);if(!g.ok)continue;
-      const blob=await g.blob();
-      const types=[...p.types].sort((a,b)=>a.slot-b.slot).map(t=>t.type.name);
-      const type=types.map(t=>TYPE_MAP[t]).find(Boolean)||"NOR";
-      let id=(p.species?.name||p.name).toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,15).replace(/-+$/,"");
-      return {n,id,type,types,blob};
-    }catch(e){}
-  }
-  throw new Error("Não consegui buscar um Pokémon na PokeAPI agora. Confira a internet e tente de novo.");
+async function candidate(n){
+  const rs=await fetch(`https://pokeapi.co/api/v2/pokemon-species/${n}`);if(!rs.ok)return null;
+  if((await rs.json()).evolves_from_species)return null;
+  const r=await fetch(`https://pokeapi.co/api/v2/pokemon/${n}`);if(!r.ok)return null;
+  const p=await r.json(),sp=p.sprites||{};
+  const url=sp.other?.showdown?.front_default||sp.versions?.["generation-v"]?.["black-white"]?.animated?.front_default;
+  if(!url)return null;
+  const types=[...p.types].sort((a,b)=>a.slot-b.slot).map(t=>t.type.name);
+  const type=types.map(t=>TYPE_MAP[t]).find(Boolean)||"NOR";
+  const id=(p.species?.name||p.name).toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,15).replace(/-+$/,"");
+  return {n,id,type,types,url};
 }
-$("resetBtn").onclick=async()=>{const b=$("resetBtn"),m=$("resetMsg");
-  if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Confirmar: apagar tudo e sortear?";setTimeout(()=>{b.dataset.armed="";b.textContent="Recomeçar jornada";},4000);return;}
-  b.dataset.armed="";b.textContent="Recomeçar jornada";b.disabled=true;
+// Sorteia k primeiras formas diferentes (busca 8 por vez em paralelo).
+async function drawStarters(k){
+  const seen=new Set(),out=[];
+  for(let round=0;round<10&&out.length<k;round++){
+    const nums=[];while(nums.length<8){const n=1+Math.floor(Math.random()*MAX_DEX);if(!seen.has(n)){seen.add(n);nums.push(n);}}
+    const res=await Promise.all(nums.map(n=>candidate(n).catch(()=>null)));
+    for(const c of res)if(c&&out.length<k&&!out.some(o=>o.id===c.id))out.push(c);
+  }
+  if(out.length<k)throw new Error("Não consegui buscar os Pokémon na PokeAPI agora. Confira a internet e tente de novo.");
+  return out;
+}
+let choices=[],pick=-1;
+function showChoosing(on){$("resetBtn").hidden=on;$("reroll").hidden=!on;$("startCancel").hidden=!on;$("starters").hidden=!on;if(!on){$("startGo").hidden=true;pick=-1;}}
+function renderChoices(){
+  $("starters").innerHTML=choices.map((c,i)=>`<button class="mon${i===pick?" sel":""}" type="button" data-pick="${i}">
+    <div class="gifbox"><img alt="" src="${c.url}"></div><span class="nm">${esc(c.id.toUpperCase())}</span>
+    <small>Nº ${c.n} · ${esc(c.types.join("/"))} → ${TYPE_NAME[c.type]}</small></button>`).join("");
+  document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{pick=+b.dataset.pick;const g=$("startGo");g.hidden=false;g.dataset.armed="";g.textContent=`Começar com ${choices[pick].id.toUpperCase()}`;renderChoices();});
+}
+async function roll(){
+  const m=$("resetMsg");$("reroll").disabled=true;pick=-1;$("startGo").hidden=true;
+  msg(m,"Sorteando 6 Pokémon…");
+  try{choices=await drawStarters(6);showChoosing(true);renderChoices();msg(m,"Escolha o seu inicial.");}
+  catch(e){msg(m,e.message,"err");if(!choices.length)showChoosing(false);}
+  $("reroll").disabled=false;
+}
+$("resetBtn").onclick=roll;
+$("reroll").onclick=roll;
+$("startCancel").onclick=()=>{choices=[];showChoosing(false);msg($("resetMsg"),"");};
+$("startGo").onclick=async()=>{const g=$("startGo"),m=$("resetMsg"),c=choices[pick];if(!c)return;
+  if(g.dataset.armed!=="1"){g.dataset.armed="1";g.textContent=`Confirmar: apagar tudo e começar com ${c.id.toUpperCase()}?`;return;}
+  g.disabled=true;$("reroll").disabled=true;
   try{
-    msg(m,`Sorteando entre ${MAX_DEX} Pokémon…`);
-    const p=await randomPokemon();
-    msg(m,`Saiu ${p.id.toUpperCase()} (nº ${p.n})! Preparando o GIF…`);
-    const gif=await convert(p.blob,false);
-    if(gif.size>160000)throw new Error("O GIF ficou grande demais. Tente de novo.");
-    $("starterPrev").hidden=false;$("starterImg").innerHTML=`<img alt="" src="${URL.createObjectURL(gif)}">`;
-    $("starterName").textContent=`${p.id.toUpperCase()} · Nº ${p.n}`;
-    $("starterInfo").textContent=`Tipos: ${p.types.join(", ")} → no relógio: ${TYPE_NAME[p.type]}.`;
+    msg(m,`Preparando o GIF de ${c.id.toUpperCase()}…`);
+    const blob=await (await fetch(c.url)).blob();
+    const gif=await convert(blob,false);
+    if(gif.size>160000)throw new Error("O GIF ficou grande demais. Escolha outro.");
     msg(m,"Enviando para o relógio…");
-    const fd=new FormData();fd.append("file",gif,p.id+".gif");
-    await post(`/api/upload?id=${encodeURIComponent(p.id)}&type=${p.type}`,fd);
-    const j=await post("/api/reset",form({confirm:"RECOMECAR",sp:p.id}));
-    selUid=j.uid;box=0;msg(m,`Jornada recomeçada! Seu inicial é ${j.sp.toUpperCase()}.`,"ok");await load();
-  }catch(e){msg(m,e.message,"err");}
-  b.disabled=false;};
+    const fd=new FormData();fd.append("file",gif,c.id+".gif");
+    await post(`/api/upload?id=${encodeURIComponent(c.id)}&type=${c.type}`,fd);
+    const j=await post("/api/reset",form({confirm:"RECOMECAR",sp:c.id}));
+    selUid=j.uid;box=0;choices=[];showChoosing(false);
+    msg(m,`Jornada recomeçada! Seu inicial é ${j.sp.toUpperCase()}.`,"ok");await load();
+  }catch(e){msg(m,e.message,"err");g.dataset.armed="";g.textContent=`Começar com ${c.id.toUpperCase()}`;}
+  g.disabled=false;$("reroll").disabled=false;};
 $("fwSend").onclick=async()=>{
   const f=$("fwFile").files[0];if(!f)return msg($("fwMsg"),"Escolha o arquivo.","err");
   if(!/\.bin(\.gz)?$/i.test(f.name))return msg($("fwMsg"),"Use o arquivo .bin.gz do firmware.","err");
