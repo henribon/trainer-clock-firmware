@@ -6,8 +6,8 @@
 #define MAX_TASKS 24
 #define MAX_TEAM 6
 #define MAX_SPECIES 40  // GIFs diferentes guardados no relógio
-#define MAX_MONS 60     // Pokémon no PC (2 caixas de 30)
-#define BOX_SIZE 30
+#define MAX_MONS 40     // Pokémon no PC (2 caixas de 20)
+#define BOX_SIZE 20
 #define MAX_BOXES 2
 #define MAX_OPEN 120   // tarefas abertas lembradas (para saber o que foi concluído)
 #define MAX_DONE 64    // tarefas que já deram XP (evita contar duas vezes)

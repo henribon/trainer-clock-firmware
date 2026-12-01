@@ -2,6 +2,7 @@
 #include "app.h"
 #include <ESP8266WiFi.h>
 #include <time.h>
+#include <memory>
 
 bool apMode = false;
 
@@ -15,7 +16,7 @@ static void startWifi() {
     WiFi.mode(WIFI_STA);
     WiFi.hostname("relogio-pokemon");
     WiFi.begin(cfg.ssid.c_str(), cfg.pass.c_str());
-    Serial.printf("[wifi] conectando em %s\n", cfg.ssid.c_str());
+    Serial.printf_P(PSTR("[wifi] conectando em %s\n"), cfg.ssid.c_str());
     uint32_t t0 = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - t0 < 25000) { delay(200); yield(); }
     if (WiFi.status() == WL_CONNECTED) return;
@@ -42,8 +43,10 @@ static void doFetchTasks() {
 
 // Atividades novas no Notion (botão, atalho do iPhone ou Apple Watch) viram XP.
 static void doFetchActivities() {
-  static Activity acts[5];
   uiPauseGif();
+  std::unique_ptr<Activity[]> actsP(new (std::nothrow) Activity[5]);  // só durante a busca
+  if (!actsP) return;
+  Activity* acts = actsP.get();
   int n = fetchActivities(acts, 5);
   int total = 0, ups = 0, counted = 0;
   String last;
@@ -65,17 +68,17 @@ static void doFetchActivities() {
 void setup() {
   Serial.begin(115200);
   delay(300);
-  Serial.printf("\n\n[relogio] v%s boot, motivo: %s\n", FW_VERSION, ESP.getResetReason().c_str());
-  Serial.printf("[relogio] flash real %u, configurada %u, heap %u\n", ESP.getFlashChipRealSize(), ESP.getFlashChipSize(), ESP.getFreeHeap());
+  Serial.printf_P(PSTR("\n\n[relogio] v%s boot, motivo: %s\n"), FW_VERSION, ESP.getResetReason().c_str());
+  Serial.printf_P(PSTR("[relogio] flash real %u, configurada %u, heap %u\n"), ESP.getFlashChipRealSize(), ESP.getFlashChipSize(), ESP.getFreeHeap());
   storeInit();
   Serial.println(F("[relogio] arquivos ok"));
   loadConfig();
   loadMons();
   questInit();
-  Serial.printf("[relogio] %d pokemon, time %d, pokebolas %u\n", monCount, teamCount, trainer.balls);
+  Serial.printf_P(PSTR("[relogio] %d pokemon, time %d, pokebolas %u\n"), monCount, teamCount, trainer.balls);
   // Wi-Fi e painel antes da tela: se a tela travar, o painel continua acessível
   startWifi();
-  Serial.printf("[relogio] wifi: %s ip %s\n", apMode ? "AP" : "STA", (apMode ? WiFi.softAPIP() : WiFi.localIP()).toString().c_str());
+  Serial.printf_P(PSTR("[relogio] wifi: %s ip %s\n"), apMode ? "AP" : "STA", (apMode ? WiFi.softAPIP() : WiFi.localIP()).toString().c_str());
   webInit();
   Serial.println(F("[relogio] painel ok"));
   uiInit();
@@ -93,7 +96,7 @@ void setup() {
     doFetchTasks();
     doFetchActivities();
     lastTasks = millis();
-    Serial.printf("[relogio] pronto, heap %u\n", ESP.getFreeHeap());
+    Serial.printf_P(PSTR("[relogio] pronto, heap %u\n"), ESP.getFreeHeap());
   }
 }
 

@@ -426,7 +426,7 @@ void uiInit() {
 }
 
 void uiMessage(const String& l1, const String& l2, const String& l3) {
-  Serial.printf("[ui] %s | %s | %s\n", l1.c_str(), l2.c_str(), l3.c_str());
+  Serial.printf_P(PSTR("[ui] %s | %s | %s\n"), l1.c_str(), l2.c_str(), l3.c_str());
   if (!uiReady) return;
   uiPauseGif();
   setColors();

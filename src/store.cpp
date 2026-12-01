@@ -112,7 +112,7 @@ bool saveSpecies() {
   if (!f) return false;
   f.print('[');
   for (int i = 0; i < speciesCount; i++)
-    f.printf("%s{\"id\":\"%s\",\"type\":\"%s\",\"d\":%u}", i ? "," : "", species[i].id, species[i].type, species[i].dex);
+    f.printf_P(PSTR("%s{\"id\":\"%s\",\"type\":\"%s\",\"d\":%u}"), i ? "," : "", species[i].id, species[i].type, species[i].dex);
   f.print(']');
   f.close();
   return true;
@@ -180,10 +180,10 @@ bool releaseMon(uint16_t uid) {
 bool saveMons() {
   File f = LittleFS.open(MONS_FILE, "w");
   if (!f) return false;
-  f.printf("{\"v\":2,\"next\":%u,\"mons\":[", nextUid);
+  f.printf_P(PSTR("{\"v\":2,\"next\":%u,\"mons\":["), nextUid);
   for (int i = 0; i < monCount; i++) {
     const Mon& m = mons[i];
-    f.printf("%s{\"u\":%u,\"sp\":\"%s\",\"n\":\"%s\",\"b\":%u,\"lv\":%u,\"xp\":%u,\"t\":%u,\"c\":%u}",
+    f.printf_P(PSTR("%s{\"u\":%u,\"sp\":\"%s\",\"n\":\"%s\",\"b\":%u,\"lv\":%u,\"xp\":%u,\"t\":%u,\"c\":%u}"),
              i ? "," : "", m.uid, m.sp, m.nick, m.box, m.lv, m.xp, m.total, m.caught);
   }
   f.print("]}");
@@ -295,7 +295,7 @@ void loadMons() {
   // instalação nova: o Pokémon inicial é sorteado entre as espécies; as outras ficam para os encontros
   if (!monCount && speciesCount) {
     Mon* m = addMon(species[ESP.random() % speciesCount].id);
-    if (m) { starterNew = true; Serial.printf("[pc] inicial sorteado: %s\n", m->sp); }
+    if (m) { starterNew = true; Serial.printf_P(PSTR("[pc] inicial sorteado: %s\n"), m->sp); }
     dirty = true;
   }
   // quem tem Pokémon no PC já foi capturado (vale também para dados antigos)

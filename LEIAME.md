@@ -41,7 +41,7 @@ No painel do relógio, na seção "Atualizar firmware", envie o arquivo `.bin.gz
 
 - Tarefas: todas as tarefas não finalizadas da base do Notion. Uma por vez, trocando a cada 5 minutos. Urgentes primeiro.
 - Pokémon: um por hora, na ordem do time (até 6).
-- PC: todos os seus Pokémon (até 60, em 2 caixas de 30). Cada um guarda nível, XP, XP total, data de captura e apelido, dentro ou fora do time. Soltar apaga só aquele Pokémon.
+- PC: todos os seus Pokémon (até 40, em 2 caixas de 20). Cada um guarda nível, XP, XP total, data de captura e apelido, dentro ou fora do time. Soltar apaga só aquele Pokémon.
 - Espécies: os GIFs guardados no relógio (até 40), cada um com um tipo. Enviar um GIF novo pelo painel cria a espécie e coloca um Pokémon dela no PC. Ao atualizar da v1.3, os dados antigos são convertidos sozinhos.
 - Tarefa concluída: +10 XP para todo o time. Conta quando a tarefa é marcada como Finalizado e estava aberta na busca anterior. Tarefa apagada, movida ou de outra base não conta, e a mesma tarefa não conta duas vezes. Trocar a base no painel recomeça a contagem do zero.
 - Clima do tipo: +5 XP para o Pokémon na tela quando o clima combina com o tipo dele por 30 minutos dentro da mesma hora. Vale uma vez por hora; se o Pokémon da tela mudar, a contagem recomeça para o novo. Clima sem atualizar há mais de 45 minutos não conta.

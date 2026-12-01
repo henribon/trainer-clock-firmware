@@ -5,6 +5,7 @@
 #include <WiFiClientSecureBearSSL.h>
 #include <ArduinoJson.h>
 #include <time.h>
+#include <memory>
 #include "certs.h"
 
 Task tasks[MAX_TASKS];
@@ -46,7 +47,7 @@ static int notionCall(const char* method, const String& path, const String& body
     DeserializationError err = filter
       ? deserializeJson(*out, http.getStream(), DeserializationOption::Filter(*filter))
       : deserializeJson(*out, http.getStream());
-    if (err) { Serial.printf("[notion] JSON: %s\n", err.c_str()); code = -2; }
+    if (err) { Serial.printf_P(PSTR("[notion] JSON: %s\n"), err.c_str()); code = -2; }
   }
   http.end();
   if (code == 200) notionErr[0] = 0;
@@ -58,24 +59,22 @@ static int notionCall(const char* method, const String& path, const String& body
     if (se) snprintf(notionErr, sizeof(notionErr), "Certificado/TLS recusado (erro %d)", se);
     else snprintf(notionErr, sizeof(notionErr), "Sem conexão com o Notion (%d)", code);
   }
-  if (code != 200) Serial.printf("[notion] %s %s -> %d (%s)\n", method, path.c_str(), code, notionErr);
+  if (code != 200) Serial.printf_P(PSTR("[notion] %s %s -> %d (%s)\n"), method, path.c_str(), code, notionErr);
   return code;
 }
 
 // ---------- tarefas ----------
 // Conclusão = tarefa marcada como Finalizado, editada desde a última busca, que estava aberta
 // na busca anterior e ainda não deu XP. Tarefa apagada, movida ou de outra base não conta.
-static TaskState ts;
-static bool tsLoaded = false, tsFresh = false;
-
-void forgetTaskState() { resetTaskState(); tsLoaded = false; }
+// O estado (abertas e já premiadas) só fica na memória durante a busca, com o GIF fechado.
+void forgetTaskState() { resetTaskState(); }
 
 static bool inList(const uint32_t* a, int n, uint32_t h) {
   for (int i = 0; i < n; i++) if (a[i] == h) return true;
   return false;
 }
 
-static void pushDone(uint32_t h) {
+static void pushDone(TaskState& ts, uint32_t h) {
   if (ts.nDone == MAX_DONE) { memmove(ts.done, ts.done + 1, (MAX_DONE - 1) * 4); ts.nDone--; }
   ts.done[ts.nDone++] = h;
 }
@@ -102,7 +101,12 @@ static bool lastPage(JsonDocument& doc, String& cursor) {
 
 bool fetchTasks(int* completedOut) {
   *completedOut = 0;
-  if (!tsLoaded) { tsFresh = !loadTaskState(ts); tsLoaded = true; }
+  std::unique_ptr<TaskState> tsp(new (std::nothrow) TaskState);
+  std::unique_ptr<uint32_t[]> openP(new (std::nothrow) uint32_t[MAX_OPEN]);
+  if (!tsp || !openP) { Serial.println(F("[tarefas] sem memoria")); return false; }
+  TaskState& ts = *tsp;
+  uint32_t* openNow = openP.get();
+  bool tsFresh = !loadTaskState(ts);
   time_t started = time(nullptr);
 
   // 1) Todas as tarefas abertas (até MAX_OPEN). As urgentes têm prioridade para ir à tela.
@@ -114,8 +118,6 @@ bool fetchTasks(int* completedOut) {
   filter["has_more"] = true;
   filter["next_cursor"] = true;
 
-  static Task fresh[MAX_TASKS];
-  static uint32_t openNow[MAX_OPEN];
   int n = 0, nOpen = 0, pages = 0;
   bool complete = false;
   String cursor;
@@ -123,6 +125,7 @@ bool fetchTasks(int* completedOut) {
   while (nOpen < MAX_OPEN) {
     JsonDocument doc;
     if (!queryTasks(openFilter, cursor, MAX_TASKS, doc, filter)) break;
+    if (!pages) taskCount = 0;  // primeira página boa: a lista da tela é refeita aqui mesmo
     pages++;
     for (JsonObject res : doc["results"].as<JsonArray>()) {
       uint32_t h = fnv1a(res["id"] | "");
@@ -135,9 +138,9 @@ bool fetchTasks(int* completedOut) {
       bool urgent = !strcmp(st, "Urgente");
       int slot = n < MAX_TASKS ? n++ : -1;
       if (slot < 0 && urgent)  // lista cheia: urgente toma o lugar da última não urgente
-        for (int i = MAX_TASKS - 1; i >= 0; i--) if (!fresh[i].urgent) { slot = i; break; }
+        for (int i = MAX_TASKS - 1; i >= 0; i--) if (!tasks[i].urgent) { slot = i; break; }
       if (slot < 0) continue;
-      Task& t = fresh[slot];
+      Task& t = tasks[slot];
       t.h = h;
       strlcpy(t.name, asciiUpper(name).c_str(), sizeof(t.name));
       t.urgent = urgent;
@@ -148,10 +151,14 @@ bool fetchTasks(int* completedOut) {
   }
   if (!pages) return false;
 
-  // urgentes primeiro, mantendo a ordem do Notion
-  taskCount = 0;
-  for (int pass = 0; pass < 2; pass++)
-    for (int i = 0; i < n; i++) if (fresh[i].urgent == (pass == 0)) tasks[taskCount++] = fresh[i];
+  // urgentes primeiro, mantendo a ordem do Notion (reordena na própria lista)
+  int k = 0;
+  for (int i = 0; i < n; i++) {
+    if (!tasks[i].urgent) continue;
+    if (i != k) { Task t = tasks[i]; memmove(&tasks[k + 1], &tasks[k], (i - k) * sizeof(Task)); tasks[k] = t; }
+    k++;
+  }
+  taskCount = n;
   tasksOk = true;
 
   // 2) Conclusões desde a última busca (a primeira busca só registra o estado)
@@ -171,7 +178,7 @@ bool fetchTasks(int* completedOut) {
       if (!queryTasks(doneFilter, cursor, 25, doc, f2)) break;
       for (JsonObject res : doc["results"].as<JsonArray>()) {
         uint32_t h = fnv1a(res["id"] | "");
-        if (inList(ts.open, ts.nOpen, h) && !inList(ts.done, ts.nDone, h)) { (*completedOut)++; pushDone(h); }
+        if (inList(ts.open, ts.nOpen, h) && !inList(ts.done, ts.nDone, h)) { (*completedOut)++; pushDone(ts, h); }
       }
       if (lastPage(doc, cursor)) { doneOk = true; break; }
       if (!cursor.length()) break;
@@ -187,7 +194,7 @@ bool fetchTasks(int* completedOut) {
       if (!inList(openNow, nOpen, ts.open[i])) openNow[nOpen++] = ts.open[i];
   memcpy(ts.open, openNow, nOpen * 4);
   ts.nOpen = nOpen;
-  if (tsFresh || !ts.since) { ts.since = started; tsFresh = false; }
+  if (tsFresh || !ts.since) ts.since = started;
   saveTaskState(ts);
   return true;
 }

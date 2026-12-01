@@ -90,7 +90,7 @@ static bool encounterStart(const char* sp, uint16_t lv, uint8_t src, uint16_t mi
   Species* s = findSpecies(sp);
   if (s && !(s->dex & DEX_SEEN)) { s->dex |= DEX_SEEN; saveSpecies(); }
   saveEnc();
-  Serial.printf("[encontro] %s lv %u (origem %u)\n", sp, lv, src);
+  Serial.printf_P(PSTR("[encontro] %s lv %u (origem %u)\n"), sp, lv, src);
   uiDrawAll();
   return true;
 }
@@ -201,7 +201,7 @@ bool focusStart(int minutes, int gym, String& err) {
   strlcpy(focus.foe, foe ? foe : m->sp, sizeof(focus.foe));
   focus.foeLv = gym >= 0 ? gymMinLv(gym) + 2 : wildLevel();
   saveFocus();
-  Serial.printf("[foco] %u min, %s contra %s (ginasio %d)\n", minutes, m->sp, focus.foe, gym);
+  Serial.printf_P(PSTR("[foco] %u min, %s contra %s (ginasio %d)\n"), minutes, m->sp, focus.foe, gym);
   uiDrawAll();
   return true;
 }
