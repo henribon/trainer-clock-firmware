@@ -8,6 +8,7 @@
 #include <DNSServer.h>
 #include <LittleFS.h>
 #include <ArduinoJson.h>
+#include <time.h>
 
 #include "panel_gz.h"
 
@@ -84,6 +85,7 @@ static bool authed() {
 }
 
 static bool guardGet() {
+  diagStage(6);
   if (!hostOk()) {
     if (apMode) { server.sendHeader("Location", "http://192.168.4.1/"); server.send(302); }
     else server.send(403, "text/plain", "endereco nao permitido");
@@ -106,84 +108,183 @@ static bool guardPost() {
 // Para o começo de um envio de arquivo, antes de gravar qualquer coisa.
 static bool uploadAllowed() { return hostOk() && authed() && hasCsrfHeader(); }
 
-// O PC pode ter 60 Pokémon: a lista vai em pedaços, sem montar tudo na memória.
+// Pouca memória livre: recusar o pedido é melhor que deixar uma conexão a mais reiniciar o relógio
+// (no núcleo do ESP8266, falhar a alocação de uma conexão TCP aceita chama abort()).
+static bool lowMem() { return ESP.getFreeHeap() < 7000 || ESP.getMaxFreeBlockSize() < 4000; }
+
+static void sendBusy() {
+  server.sendHeader("Retry-After", "5");
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(503, PSTR("application/json"), PSTR("{\"ok\":false,\"busy\":true,\"error\":\"Relógio ocupado, tentando de novo\"}"));
+}
+
+// Manda o conteúdo de um objeto JSON sem as chaves de fora, para emendar vários numa resposta só.
+static void sendBody(JsonDocument& d) {
+  String s;
+  serializeJson(d, s);
+  if (s.length() < 3) return;
+  s.remove(s.length() - 1);
+  s.remove(0, 1);
+  server.sendContent(s);
+}
+
+// Texto simples dentro de aspas: troca o que quebraria o JSON por espaço.
+static void plain(char* dst, size_t n, const char* src) {
+  size_t i = 0;
+  for (; src[i] && i + 1 < n; i++) { char c = src[i]; dst[i] = (c == '"' || c == '\\' || (uint8_t)c < 32) ? ' ' : c; }
+  dst[i] = 0;
+}
+
+// A resposta sai em pedaços pequenos (cada um montado e liberado), porque o relógio tem pouca
+// memória livre enquanto o GIF está aberto. O PC pode ter 30 Pokémon: a lista vai item a item.
 static void handleState() {
-  JsonDocument d;
-  d["fw"] = FW_VERSION;
-  d["ap"] = apMode;
-  d["ip"] = apMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
-  d["time"] = (uint32_t)time(nullptr);
-  d["ssid"] = cfg.ssid;
-  d["tokenSet"] = cfg.token.length() > 10;
-  d["adminSet"] = cfg.adminPass.length() > 0;
-  d["notionErr"] = notionErr;
-  d["ds"] = cfg.dsId;
-  d["act"] = cfg.actDs;
-  d["city"] = cfg.city; d["lat"] = cfg.lat; d["lon"] = cfg.lon;
-  d["bright"] = cfg.bright; d["blinv"] = cfg.blInvert; d["purple"] = cfg.purple; d["fixpage"] = cfg.pageFixed;
-  d["heap"] = ESP.getFreeHeap();
-  d["maxBlock"] = ESP.getMaxFreeBlockSize();
-  d["reset"] = ESP.getResetReason();
-  d["uptime"] = millis() / 1000;
-  d["gif"] = uiGifOk();
-  d["gifFails"] = uiGifFails();
-  FSInfo fi; LittleFS.info(fi);
-  d["fsUsed"] = fi.usedBytes; d["fsTotal"] = fi.totalBytes;
-  JsonObject w = d["wx"].to<JsonObject>();
-  w["ok"] = wx.ok; w["temp"] = wx.temp; w["code"] = wx.code; w["rain"] = wx.rain0; w["tmax1"] = wx.tMax1; w["rain1"] = wx.rain1;
-  d["tasksOk"] = tasksOk;
-  JsonArray ta = d["tasks"].to<JsonArray>();
-  for (int i = 0; i < taskCount; i++) { JsonObject o = ta.add<JsonObject>(); o["name"] = tasks[i].name; o["urgent"] = tasks[i].urgent; }
-  JsonArray tm = d["team"].to<JsonArray>();
-  for (int i = 0; i < teamCount; i++) tm.add(team[i]);
-  d["boxSize"] = BOX_SIZE; d["boxes"] = MAX_BOXES; d["maxMons"] = MAX_MONS; d["maxSpecies"] = MAX_SPECIES;
-  JsonArray sa = d["species"].to<JsonArray>();
-  for (int i = 0; i < speciesCount; i++) {
-    JsonObject o = sa.add<JsonObject>();
-    o["id"] = species[i].id; o["type"] = species[i].type; o["use"] = speciesUse(species[i].id); o["d"] = species[i].dex;
-  }
-  JsonObject tr = d["trainer"].to<JsonObject>();
-  tr["balls"] = trainer.balls; tr["badges"] = trainer.badges; tr["focusDone"] = trainer.focusDone;
-  tr["focusMin"] = trainer.focusMin; tr["focusFail"] = trainer.focusFail; tr["tasksDone"] = trainer.tasksDone;
-  tr["caught"] = trainer.caught; tr["streak"] = streakNow(); tr["bestStreak"] = trainer.bestStreak;
-  tr["maxLv"] = teamMaxLv();
-  JsonObject fo = d["focus"].to<JsonObject>();
-  fo["active"] = focus.active;
-  if (focus.active) {
-    fo["start"] = focus.start; fo["minutes"] = focus.minutes; fo["remaining"] = focusRemaining();
-    fo["uid"] = focus.uid; fo["foe"] = focus.foe; fo["foeLv"] = focus.foeLv; fo["gym"] = focus.gym; fo["xp"] = focusRewardXp();
-  }
-  JsonObject en = d["enc"].to<JsonObject>();
-  en["active"] = enc.active;
-  if (enc.active) {
-    en["sp"] = enc.sp; en["lv"] = enc.lv; en["until"] = enc.until; en["src"] = enc.src; en["chance"] = catchChance();
-    Species* es = findSpecies(enc.sp); en["type"] = es ? es->type : "NOR";
-  }
-  JsonArray gy = d["gyms"].to<JsonArray>();
-  for (int g = 0; g < GYM_COUNT; g++) {
-    JsonObject o = gy.add<JsonObject>();
-    String why;
-    o["type"] = GYM_TYPES[g]; o["minLv"] = gymMinLv(g); o["minFocus"] = gymMinFocus(g);
-    o["won"] = gymWon(g); o["open"] = gymOpen(g, &why); o["why"] = why;
-  }
-  d["gymMinutes"] = GYM_MINUTES;
-  String head;
-  serializeJson(d, head);
-  head.remove(head.length() - 1);  // tira o "}" final para emendar a lista do PC
+  diagStage(4);
+  if (lowMem()) return sendBusy();
   server.sendHeader("Cache-Control", "no-store");
   server.chunkedResponseModeStart(200, "application/json");
-  server.sendContent(head);
-  server.sendContent(",\"mons\":[");
+  server.sendContent_P(PSTR("{"));
+  {
+    JsonDocument d;
+    d["fw"] = FW_VERSION;
+    d["ap"] = apMode;
+    d["ip"] = apMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
+    d["time"] = (uint32_t)time(nullptr);
+    d["ssid"] = cfg.ssid;
+    d["tokenSet"] = cfg.token.length() > 10;
+    d["adminSet"] = cfg.adminPass.length() > 0;
+    d["notionErr"] = notionErr;
+    d["ds"] = cfg.dsId;
+    d["act"] = cfg.actDs;
+    d["city"] = cfg.city; d["lat"] = cfg.lat; d["lon"] = cfg.lon;
+    d["bright"] = cfg.bright; d["blinv"] = cfg.blInvert; d["purple"] = cfg.purple; d["fixpage"] = cfg.pageFixed;
+    d["heap"] = ESP.getFreeHeap();
+    d["maxBlock"] = ESP.getMaxFreeBlockSize();
+    d["reset"] = ESP.getResetReason();
+    d["uptime"] = millis() / 1000;
+    d["gif"] = uiGifOk();
+    d["gifFails"] = uiGifFails();
+    FSInfo fi; LittleFS.info(fi);
+    d["fsUsed"] = fi.usedBytes; d["fsTotal"] = fi.totalBytes;
+    JsonObject w = d["wx"].to<JsonObject>();
+    w["ok"] = wx.ok; w["temp"] = wx.temp; w["code"] = wx.code; w["rain"] = wx.rain0; w["tmax1"] = wx.tMax1; w["rain1"] = wx.rain1;
+    d["tasksOk"] = tasksOk;
+    d["boxSize"] = BOX_SIZE; d["boxes"] = MAX_BOXES; d["maxMons"] = MAX_MONS; d["maxSpecies"] = MAX_SPECIES;
+    d["gymMinutes"] = GYM_MINUTES;
+    JsonObject st = d["steps"].to<JsonObject>();
+    st["day"] = stepsSt.day; st["total"] = stepsToday(); st["goal"] = STEPS_GOAL;
+    sendBody(d);
+  }
+  {
+    JsonDocument d;
+    JsonObject tr = d["trainer"].to<JsonObject>();
+    tr["balls"] = trainer.balls; tr["badges"] = trainer.badges; tr["focusDone"] = trainer.focusDone;
+    tr["focusMin"] = trainer.focusMin; tr["focusFail"] = trainer.focusFail; tr["tasksDone"] = trainer.tasksDone;
+    tr["caught"] = trainer.caught; tr["streak"] = streakNow(); tr["bestStreak"] = trainer.bestStreak;
+    tr["maxLv"] = teamMaxLv();
+    JsonObject fo = d["focus"].to<JsonObject>();
+    fo["active"] = focus.active;
+    if (focus.active) {
+      fo["start"] = focus.start; fo["minutes"] = focus.minutes; fo["remaining"] = focusRemaining();
+      fo["uid"] = focus.uid; fo["foe"] = focus.foe; fo["foeLv"] = focus.foeLv; fo["gym"] = focus.gym; fo["xp"] = focusRewardXp();
+    }
+    JsonObject en = d["enc"].to<JsonObject>();
+    en["active"] = enc.active;
+    if (enc.active) {
+      en["sp"] = enc.sp; en["lv"] = enc.lv; en["until"] = enc.until; en["src"] = enc.src; en["chance"] = catchChance();
+      Species* es = findSpecies(enc.sp); en["type"] = es ? es->type : "NOR";
+    }
+    server.sendContent_P(PSTR(","));
+    sendBody(d);
+  }
+  {
+    JsonDocument d;
+    JsonArray gy = d["gyms"].to<JsonArray>();
+    for (int g = 0; g < GYM_COUNT; g++) {
+      JsonObject o = gy.add<JsonObject>();
+      String why;
+      o["type"] = GYM_TYPES[g]; o["minLv"] = gymMinLv(g); o["minFocus"] = gymMinFocus(g);
+      o["won"] = gymWon(g); o["open"] = gymOpen(g, &why); o["why"] = why;
+    }
+    server.sendContent_P(PSTR(","));
+    sendBody(d);
+  }
   char buf[200];
+  server.sendContent_P(PSTR(",\"tasks\":["));
+  for (int i = 0; i < taskCount; i++) {
+    size_t o = snprintf_P(buf, sizeof(buf), PSTR("%s{\"name\":\""), i ? "," : "");
+    for (const char* p = tasks[i].name; *p && o < sizeof(buf) - 32; p++) {
+      char c = *p;
+      if (c == '"' || c == '\\') buf[o++] = '\\';
+      else if ((uint8_t)c < 32) c = ' ';
+      buf[o++] = c;
+    }
+    snprintf_P(buf + o, sizeof(buf) - o, PSTR("\",\"urgent\":%s}"), tasks[i].urgent ? "true" : "false");
+    server.sendContent(buf);
+  }
+  server.sendContent_P(PSTR("],\"team\":["));
+  for (int i = 0; i < teamCount; i++) { snprintf_P(buf, sizeof(buf), PSTR("%s%u"), i ? "," : "", team[i]); server.sendContent(buf); }
+  server.sendContent_P(PSTR("],\"species\":["));
+  for (int i = 0; i < speciesCount; i++) {
+    snprintf_P(buf, sizeof(buf), PSTR("%s{\"id\":\"%s\",\"type\":\"%s\",\"use\":%d,\"d\":%u}"),
+             i ? "," : "", species[i].id, species[i].type, speciesUse(species[i].id), species[i].dex);
+    server.sendContent(buf);
+  }
+  server.sendContent_P(PSTR("],\"mons\":["));
   for (int i = 0; i < monCount; i++) {
     const Mon& m = mons[i];
-    snprintf(buf, sizeof(buf),
-             "%s{\"u\":%u,\"sp\":\"%s\",\"nick\":\"%s\",\"type\":\"%s\",\"box\":%u,\"lv\":%u,\"xp\":%u,\"need\":%u,\"total\":%u,\"caught\":%u}",
+    snprintf_P(buf, sizeof(buf),
+             PSTR("%s{\"u\":%u,\"sp\":\"%s\",\"nick\":\"%s\",\"type\":\"%s\",\"box\":%u,\"lv\":%u,\"xp\":%u,\"need\":%u,\"total\":%u,\"caught\":%u}"),
              i ? "," : "", m.uid, m.sp, m.nick, monType(&m), m.box, m.lv, m.xp, needXp(m.lv), m.total, m.caught);
     server.sendContent(buf);
   }
-  server.sendContent("]}");
+  server.sendContent_P(PSTR("]}"));
   server.chunkedResponseFinalize();
+}
+
+// Diagnóstico leve (sem JsonDocument): estado da memória, do GIF e os últimos reinícios.
+static void handleDiag() {
+  diagStage(6);
+  server.sendHeader("Cache-Control", "no-store");
+  server.chunkedResponseModeStart(200, "application/json");
+  uint32_t fh, fb, down;
+  uiGifDiag(&fh, &fb, &down);
+  char err[48];
+  plain(err, sizeof(err), notionErr);
+  char buf[420];
+  snprintf_P(buf, sizeof(buf),
+           PSTR("{\"fw\":\"%s\",\"up\":%u,\"heap\":%u,\"block\":%u,\"frag\":%u,\"gif\":%s,\"gifFails\":%u,"
+           "\"gifFailHeap\":%u,\"gifFailBlock\":%u,\"gifDown\":%u,\"notionErr\":\"%s\",\"boots\":["),
+           FW_VERSION, (unsigned)(millis() / 1000), ESP.getFreeHeap(), ESP.getMaxFreeBlockSize(), ESP.getHeapFragmentation(),
+           uiGifOk() ? "true" : "false", uiGifFails(), (unsigned)fh, (unsigned)fb, (unsigned)down, err);
+  server.sendContent(buf);
+  BootLog log;
+  diagLoadBoots(log);
+  for (int i = log.n - 1; i >= 0; i--) {  // do mais novo para o mais antigo
+    const BootRec& r = log.r[i];
+    snprintf_P(buf, sizeof(buf), PSTR("%s{\"r\":%u,\"x\":%u,\"epc\":%u,\"st\":%u,\"v\":%u,\"h\":%u,\"b\":%u,\"up\":%u}"),
+             i == log.n - 1 ? "" : ",", r.reason, r.exccause, (unsigned)r.epc1, r.stage, r.valid, r.heapMin, r.blockMin, (unsigned)r.upSec);
+    server.sendContent(buf);
+  }
+  server.sendContent_P(PSTR("]}"));
+  server.chunkedResponseFinalize();
+}
+
+// GIFs das espécies: cache longo no navegador (o painel só pede de novo quando o GIF muda) e
+// recusa com 503 quando a memória está curta, em vez de arriscar uma conexão a mais.
+static bool handleGifRequest() {
+  if (server.method() != HTTP_GET) return false;
+  const String& u = server.uri();
+  if (!u.startsWith("/m/") || !u.endsWith(".gif")) return false;
+  diagStage(5);
+  if (lowMem()) { sendBusy(); return true; }
+  String id = u.substring(3, u.length() - 4);
+  if (!validId(id)) { server.send(404, "text/plain", "nao encontrado"); return true; }
+  File f = LittleFS.open(String("/m/") + id + ".gif", "r");
+  if (!f) { server.send(404, "text/plain", "nao encontrado"); return true; }
+  server.sendHeader("Cache-Control", "max-age=604800");
+  server.streamFile(f, "image/gif");
+  f.close();
+  return true;
 }
 
 static void handleConfig() {
@@ -198,7 +299,9 @@ static void handleConfig() {
   }
   if (server.hasArg("ds") && server.arg("ds").length() > 10 && server.arg("ds") != cfg.dsId) {
     cfg.dsId = server.arg("ds");
-    forgetTaskState();  // base nova: começa do zero, sem dar XP pelas tarefas da base antiga
+    // base nova: só tarefas editadas daqui em diante dão XP (as da base antiga não contam)
+    cfg.taskCut = time(nullptr) > 1700000000 ? (uint32_t)time(nullptr) : 0;
+    LittleFS.remove("/tasks.bin");
     requestFetch();
   }
   if (server.hasArg("act") && server.arg("act").length() > 10) { cfg.actDs = server.arg("act"); requestFetch(); }
@@ -451,6 +554,7 @@ void webInit() {
     server.send_P(200, "text/html; charset=utf-8", (PGM_P)PANEL_GZ, PANEL_GZ_LEN);
   });
   server.on("/api/state", HTTP_GET, []() { if (guardGet()) handleState(); });
+  server.on("/api/diag", HTTP_GET, []() { if (guardGet()) handleDiag(); });
   server.on("/api/config", HTTP_POST, []() { if (guardPost()) handleConfig(); });
   server.on("/api/team", HTTP_POST, []() { if (guardPost()) handleTeam(); });
   server.on("/api/upload", HTTP_POST, []() { if (guardPost()) handleUploadDone(); }, handleUploadChunk);
@@ -468,8 +572,8 @@ void webInit() {
   server.on("/api/refresh", HTTP_POST, []() { if (guardPost()) { requestFetch(); sendOk(); } });
   server.on("/api/restart", HTTP_POST, []() { if (guardPost()) { sendOk(); delay(300); ESP.restart(); } });
   server.on("/api/ota", HTTP_POST, handleOtaDone, handleOtaChunk);
-  server.serveStatic("/m", LittleFS, "/m", "max-age=60");
   server.onNotFound([]() {
+    if (handleGifRequest()) return;
     if (apMode) { server.sendHeader("Location", "http://192.168.4.1/"); server.send(302); return; }
     server.send(404, "text/plain", "nao encontrado");
   });
@@ -480,4 +584,5 @@ void webInit() {
 void webLoop() {
   if (apMode) dns.processNextRequest();
   server.handleClient();
+  diagIdle();
 }

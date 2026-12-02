@@ -2,24 +2,26 @@
 #include <Arduino.h>
 #include <TFT_eSPI.h>
 
-#define FW_VERSION "1.6.3"
+#define FW_VERSION "1.6.5"
 #define MAX_TASKS 24
 #define MAX_TEAM 6
 #define MAX_SPECIES 30  // GIFs diferentes guardados no relógio
 #define MAX_MONS 30     // Pokémon no PC (2 caixas de 15)
 #define BOX_SIZE 15
 #define MAX_BOXES 2
-#define MAX_OPEN 120   // tarefas abertas lembradas (para saber o que foi concluído)
-#define MAX_DONE 64    // tarefas que já deram XP (evita contar duas vezes)
 #define WX_MATCH_MIN 30  // minutos de clima do tipo, na mesma hora, para ganhar o XP
 #define GYM_COUNT 8
 #define GYM_MINUTES 50   // batalha de ginásio = foco de 50 min
 #define BALLS_START 5
+#define STEPS_PER_XP 500   // +1 XP para o time todo a cada 500 passos no dia
+#define STEPS_CAP 20000    // passos acima disso não dão XP (máx. 40 XP por dia)
+#define STEPS_GOAL 10000   // meta do dia: +1 Pokébola, +10 XP para Planta e Fantasma e chance de encontro
 #define DEX_SEEN 1
 #define DEX_CAUGHT 2
 #define ENC_RANDOM 0     // origem do encontro: surpresa
 #define ENC_TASK 1       //   tarefa concluída
 #define ENC_FOCUS 2      //   adversário vencido no foco
+#define ENC_STEPS 3      //   meta de passos do dia
 #define BL_PIN 5
 
 struct Config {
@@ -30,6 +32,7 @@ struct Config {
   bool blInvert = true;    // luz de fundo ligada em nível baixo
   bool purple = false;     // cor de destaque roxa em vez de verde
   bool pageFixed = false;  // telas: false = revezar com troca suave; true = fixa em Hora e data
+  uint32_t taskCut = 0;    // só tarefas editadas depois disso dão XP (epoch); 0 = ainda não definido
 };
 
 struct Task { uint32_t h; char name[44]; bool urgent; };
@@ -46,19 +49,13 @@ struct Mon {
   uint32_t total;     // XP ganho desde a captura
   uint32_t caught;    // data da captura (epoch); 0 = desconhecida
 };
-struct Activity { char id[40]; char tipo[24]; int minutes; };
+struct Activity { char id[40]; char tipo[24]; int minutes; uint32_t steps; char date[11]; };  // steps/date: só para Tipo = Passos
+// Passos de hoje: o atalho manda o total do dia; o relógio paga só a diferença desde a última vez.
+struct StepsState { char day[11]; uint32_t paid; uint32_t last; bool goal; };  // day = aaaa-mm-dd; paid = passos já pagos (até o teto)
 struct Weather {
   bool ok = false; float temp = 0; int code = -1; bool isDay = true;
   float tMax0 = 0, tMin0 = 0; int rain0 = 0; float tMax1 = 0; int rain1 = 0;
   uint32_t at = 0;  // millis() da última leitura boa
-};
-
-// Tarefas abertas vistas na última busca e tarefas que já deram XP.
-struct TaskState {
-  uint32_t since = 0;  // procurar conclusões editadas a partir daqui (epoch)
-  uint16_t nOpen = 0, nDone = 0;
-  uint32_t open[MAX_OPEN];
-  uint32_t done[MAX_DONE];
 };
 
 // Clima da hora atual para o Pokémon na tela.
@@ -136,9 +133,6 @@ int teamPos(uint16_t uid);                             // posição no time ou -
 int boxCount(uint8_t box);
 const char* monType(const Mon* m);
 String monName(const Mon* m);
-bool loadTaskState(TaskState& s);   // false = nunca buscou
-void saveTaskState(const TaskState& s);
-void resetTaskState();
 bool loadBlob(const char* path, uint32_t ver, void* data, size_t len);
 void saveBlob(const char* path, uint32_t ver, const void* data, size_t len);
 bool loadHourTrack(HourTrack& h);
@@ -147,7 +141,6 @@ String monPath(const char* speciesId);
 
 // net.cpp
 bool fetchTasks(int* completedOut);
-void forgetTaskState();  // esquece abertas/concluídas (ao trocar a base)
 bool fetchWeather();
 int fetchActivities(Activity* out, int max);   // -1 = erro
 bool markActivity(const char* id, int xp);
@@ -163,6 +156,13 @@ const char* typeLabel(const char* type);
 bool validActivity(const char* tipo);
 int activityXp(int minutes);
 int awardActivity(const char* tipo, int minutes, int* xpOut);  // devolve quantos subiram de nível
+// Passos: stepsXp só calcula (sobre uma cópia do estado); depois de marcar no Notion, grava e dá o XP.
+extern StepsState stepsSt;
+void stepsInit();
+void stepsSave();
+int stepsXp(const Activity& a, StepsState& s, bool* goalOut);
+int awardSteps(int xp, bool goal);  // XP para o time (+10 para Planta/Fantasma na meta); devolve quantos subiram de nível
+uint32_t stepsToday();              // passos já registrados hoje
 // Chamar sempre; conta um minuto por vez. Devolve o XP dado agora (0 se nada) e quem ganhou.
 int weatherTick(Mon** monOut, bool* upOut);
 
@@ -176,6 +176,7 @@ Mon* resetJourney(const char* sp);         // recomeça do zero; sp = inicial (n
 uint32_t focusRemaining();                 // segundos
 int focusRewardXp();
 void onTasksDone(int n);                   // Pokébolas e chance de encontro
+void onStepsGoal();                        // meta de passos: +1 Pokébola e chance de encontro
 int catchChance();                         // 0..100
 int encounterCatch(String& err, uint16_t* uidOut);  // 1 capturou, 0 escapou, -1 fugiu, -2 erro
 void encounterRun();
@@ -200,7 +201,24 @@ void uiLoop();
 void uiToast(const String& msg);
 void uiReloadGif();
 void uiPauseGif();
+void uiHoldGif(bool on);        // true: nada abre o GIF (rede em andamento); false: abre o GIF da tela atual
+void uiGifDiag(uint32_t* failHeap, uint32_t* failBlock, uint32_t* downSec);  // memória na última falha e há quanto tempo sem GIF
 String asciiUpper(const String& s);
+
+// diag.cpp: migalha na RTC (sobrevive a reinício) e os últimos reinícios
+// stage: 0 loop, 1 tarefas, 2 atividades, 3 clima, 4 web /api/state, 5 web /m/ (GIF),
+//        6 web outro, 7 abrindo GIF, 8 TLS conectando
+struct BootRec { uint8_t reason, exccause, stage, valid; uint32_t epc1; uint16_t heapMin, blockMin; uint32_t upSec; };
+#define BOOT_LOG 8
+struct BootLog { uint8_t n; uint8_t pad[3]; BootRec r[BOOT_LOG]; };  // r[0] = o mais antigo
+void diagStage(uint8_t s);
+uint8_t diagGetStage();
+void diagIdle();               // volta ao estágio 0 (barato; chamar à vontade)
+void diagBoot();               // depois de storeInit(): guarda o motivo do reinício anterior
+bool diagLoadBoots(BootLog& l);
+
+// net.cpp
+void purgeTimeWait();           // derruba conexões TCP em TIME_WAIT para liberar memória
 
 // web.cpp
 void webInit();

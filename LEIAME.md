@@ -21,7 +21,7 @@ Ligação, com a antena do módulo para cima (fileira do lado do USB-C, de cima 
 Passo a passo completo em [`firmware/COMANDOS.txt`](firmware/COMANDOS.txt). O comando principal:
 
 ```bash
-esptool --port COM7 --before no-reset --baud 115200 write-flash 0x0 relogio-pokemon-v1.6.3.bin 0x200000 relogio-pokemon-v1.6.3-dados.bin
+esptool --port COM7 --before no-reset --baud 115200 write-flash 0x0 relogio-pokemon-v1.6.5.bin 0x200000 relogio-pokemon-v1.6.5-dados.bin
 ```
 
 Na primeira vez, o relógio cria a rede **Relogio-Pokemon**. Conecte nela, abra `192.168.4.1` e configure o Wi-Fi (2,4 GHz), o token do Notion e a **senha do painel**.
@@ -37,16 +37,23 @@ No painel do relógio, na seção "Atualizar firmware", envie o arquivo `.bin.gz
 - Mais de 10 senhas erradas em 1 minuto bloqueiam o painel até o minuto acabar.
 - A conexão com o Notion é criptografada, mas **não confere o certificado do servidor**: a validação precisa de ~5 KB a mais de RAM e não cabe no ESP8266 junto com o GIF (a v1.5.0 entrou em loop de reinício por isso). O código continua pronto (`-DNOTION_VERIFY_CERT=1`, raízes em `src/certs.h`) para quando sobrar memória.
 - Antes de cada conexão com o Notion, o relógio confere se há memória suficiente. Se não houver, pula aquela busca e mostra "Pouca memória" no painel, em vez de reiniciar.
+- Com pouca memória livre, o relógio também recusa pedidos do painel (resposta 503 "Relógio ocupado") em vez de aceitar mais uma conexão, que no ESP8266 reiniciaria o aparelho. O painel tenta de novo sozinho.
+- Os GIFs ficam no cache do navegador por 7 dias e o painel só os baixa de novo quando o firmware muda ou quando você envia um GIF novo daquela espécie. O painel só se atualiza sozinho (a cada minuto) enquanto a aba está visível.
+
+## Diagnóstico de reinícios
+
+No painel, a seção **Diagnóstico** (fechada por padrão) mostra a memória, o estado do GIF e os últimos 8 reinícios: o motivo (exceção, watchdog, queda de energia...), o que o relógio estava fazendo (buscando tarefas, servindo um GIF, abrindo o GIF...) e a menor memória livre até ali. O mesmo dado está em `/api/diag`. Útil para saber **por que** o relógio reiniciou.
 
 ## Regras
 
-- Tarefas: todas as tarefas não finalizadas da base do Notion. Uma por vez, trocando a cada 5 minutos. Urgentes primeiro. Busca a cada 5 minutos; enquanto a primeira não der certo, a cada 1 minuto.
+- Tarefas: as tarefas não finalizadas da base do Notion (até 24 na tela). Uma por vez, trocando a cada 5 minutos. Urgentes primeiro. Busca a cada 5 minutos; enquanto a primeira não der certo, a cada 1 minuto. Tarefas, atividades e clima vão numa rodada de rede só, com o GIF fechado do começo ao fim.
 - Clima: Open-Meteo a cada 15 minutos. Se ele falhar, usa o wttr.in como reserva. Sem clima, tenta de novo a cada 1 minuto.
 - Recomeçar jornada: botão no painel. Apaga PC, time, Pokébolas, insígnias e Pokédex e sorteia um inicial novo; mantém Wi-Fi, Notion e os GIFs.
 - Pokémon: um por hora, na ordem do time (até 6).
 - PC: todos os seus Pokémon (até 30, em 2 caixas de 15). Cada um guarda nível, XP, XP total, data de captura e apelido, dentro ou fora do time. Soltar apaga só aquele Pokémon.
 - Espécies: os GIFs guardados no relógio (até 30), cada um com um tipo. Enviar um GIF novo pelo painel cria a espécie e coloca um Pokémon dela no PC. Ao atualizar da v1.3, os dados antigos são convertidos sozinhos.
-- Tarefa concluída: +10 XP para todo o time. Conta quando a tarefa é marcada como Finalizado e estava aberta na busca anterior. Tarefa apagada, movida ou de outra base não conta, e a mesma tarefa não conta duas vezes. Trocar a base no painel recomeça a contagem do zero.
+- Tarefa concluída: +10 XP para todo o time (e +1 Pokébola). Conta quando a tarefa está **Finalizado** e **XP dado** desmarcado (coluna da base Tarefas, caixa de seleção). O relógio marca "XP dado" no Notion e só dá o XP se o Notion confirmou, então a mesma tarefa nunca conta duas vezes, mesmo desmarcando e marcando de novo. Tarefa criada e finalizada entre duas buscas, ou com o relógio desligado, também conta. Só valem tarefas editadas depois de uma data de corte (guardada no relógio) para não premiar as antigas; trocar a base no painel move o corte para agora. A base de tarefas precisa da coluna **XP dado**.
+- Passos do Apple Watch: o Atalho 5 (`ATALHOS-IPHONE.md`) registra o total de passos do dia na base Atividades (Tipo = Passos, coluna Passos). 500 passos = +1 XP para o time todo, até 20.000 passos por dia. Ao chegar em 10.000: +1 Pokébola, +10 XP para Planta e Fantasma e 50% de chance de encontro. O relógio paga só a diferença desde a última vez; rodar o atalho várias vezes não dá XP em dobro. A base Atividades precisa da coluna **Passos** (número) e da opção **Passos** em Tipo.
 - Clima do tipo: +5 XP para o Pokémon na tela quando o clima combina com o tipo dele por 30 minutos dentro da mesma hora. Vale uma vez por hora; se o Pokémon da tela mudar, a contagem recomeça para o novo. Clima sem atualizar há mais de 45 minutos não conta.
 - Nível: precisa de 20 × nível atual de XP. Não há nível máximo.
 - Pokémon inicial: numa instalação nova, o relógio sorteia uma das espécies que já tem e começa só com ela. Pelo botão Recomeçar jornada, o painel sorteia 6 entre todos os 1025 Pokémon (só primeiras formas, nunca uma evolução) e você escolhe 1; o GIF animado e o tipo vêm da PokeAPI. Sortear não apaga nada: só confirmar a escolha (cada recomeço guarda mais uma espécie; o limite é 30, e dá para apagar GIFs sem uso na seção Espécies).

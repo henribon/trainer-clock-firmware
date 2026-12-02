@@ -101,6 +101,59 @@ const char* typeLabel(const char* t) {
   return "NORMAL";
 }
 
+// ---------- passos do dia ----------
+StepsState stepsSt;
+static const char* STEPS_FILE = "/steps.bin";
+
+void stepsInit() { if (!loadBlob(STEPS_FILE, 1, &stepsSt, sizeof(stepsSt))) memset(&stepsSt, 0, sizeof(stepsSt)); stepsSt.day[sizeof(stepsSt.day) - 1] = 0; }
+void stepsSave() { saveBlob(STEPS_FILE, 1, &stepsSt, sizeof(stepsSt)); }
+
+static void todayIso(char* out, size_t n) {
+  time_t now = time(nullptr);
+  struct tm t; localtime_r(&now, &t);
+  strftime(out, n, "%Y-%m-%d", &t);
+}
+
+// Quanto XP a linha de passos vale agora. O Notion guarda o total do dia, então paga só o que passou
+// desde a última vez (500 passos = 1 XP, até 20.000). Não grava nada: quem chama grava depois de o
+// Notion confirmar a marcação. Linha de dia antigo que chega atrasada vale 0 (só é marcada).
+int stepsXp(const Activity& a, StepsState& s, bool* goalOut) {
+  *goalOut = false;
+  char today[11];
+  todayIso(today, sizeof(today));
+  const char* d = a.date[0] ? a.date : today;       // sem data: hoje
+  int cmp = strcmp(d, s.day);                       // datas ISO: comparar como texto basta
+  if (cmp < 0) return 0;
+  if (cmp > 0) { strlcpy(s.day, d, sizeof(s.day)); s.paid = 0; s.last = 0; s.goal = false; }
+  uint32_t n = a.steps < STEPS_CAP ? a.steps : STEPS_CAP;
+  int xp = (int)(n / STEPS_PER_XP) - (int)(s.paid / STEPS_PER_XP);
+  if (xp < 0) xp = 0;
+  if (n > s.paid) s.paid = n;
+  if (a.steps > s.last) s.last = a.steps;
+  if (a.steps >= STEPS_GOAL && !s.goal) { s.goal = true; *goalOut = true; }
+  return xp;
+}
+
+int awardSteps(int xp, bool goal) {
+  int ups = 0;
+  for (int i = 0; i < teamCount; i++) {
+    Mon* m = findMon(team[i]);
+    if (!m) continue;
+    const char* ty = monType(m);
+    bool bonus = goal && (!strcmp(ty, "PLA") || !strcmp(ty, "FAN"));
+    if (awardMon(m, xp + (bonus ? 10 : 0))) ups++;
+  }
+  saveMons();
+  return ups;
+}
+
+uint32_t stepsToday() {
+  if (time(nullptr) < 1700000000) return 0;
+  char today[11];
+  todayIso(today, sizeof(today));
+  return strcmp(stepsSt.day, today) == 0 ? stepsSt.last : 0;
+}
+
 // ---------- atividades (treinos e esportes) ----------
 static const char* ACT_TYPES[][2] = {
   {"Academia", "NOR FOG"}, {"Corrida", "FOG ELE"}, {"Esporte", "ELE PSI"}, {"Natação", "AGU GEL"},
