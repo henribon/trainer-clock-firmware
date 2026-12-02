@@ -80,8 +80,22 @@ static uint32_t nextFrameAt = 0;
 static char gifKey[24] = "";   // espécie@posição do GIF animado aberto
 static char homeKey[16] = "";  // o que a home quer mostrar (evita reabrir um GIF que falhou)
 static uint16_t gifFails = 0;
+static bool gifHold = false;        // rede em andamento: nada abre o GIF (só anota; abre ao soltar)
+static bool stillSkipped = false;   // a imagem parada do adversário ficou para depois
+static uint32_t gifFailHeap = 0, gifFailBlock = 0;  // memória na última falha ao abrir o GIF
+static uint32_t gifLastOk = 0;      // millis() da última vez em que havia GIF
+static bool gifStuckLogged = false;
 bool uiGifOk() { return gif != nullptr; }
 uint16_t uiGifFails() { return gifFails; }
+void uiGifDiag(uint32_t* failHeap, uint32_t* failBlock, uint32_t* downSec) {
+  *failHeap = gifFailHeap; *failBlock = gifFailBlock;
+  *downSec = gif ? 0 : (millis() - gifLastOk) / 1000;
+}
+static void gifFailed() {
+  gifFails++;
+  gifFailHeap = ESP.getFreeHeap();
+  gifFailBlock = ESP.getMaxFreeBlockSize();
+}
 
 static void* gOpen(const char* fname, int32_t* size) {
   gfile = LittleFS.open(fname, "r");
@@ -135,18 +149,22 @@ void uiPauseGif() {
 }
 
 static AnimatedGIF* gifOpenAt(const char* sp, int bx, int by) {
+  if (gifHold) return nullptr;  // rede em andamento: abre quando soltar (a imagem antiga fica parada)
   tft.fillRect(bx, by, 64, 64, C_B);
   if (!sp || !sp[0]) return nullptr;
+  diagStage(7);
   // sem memória contínua suficiente: fica sem GIF em vez de reiniciar o relógio
-  if (ESP.getMaxFreeBlockSize() < sizeof(AnimatedGIF) + 64) { gifFails++; return nullptr; }
+  if (ESP.getMaxFreeBlockSize() < sizeof(AnimatedGIF) + 64) { gifFailed(); diagIdle(); return nullptr; }
   AnimatedGIF* g = new (std::nothrow) AnimatedGIF();
-  if (!g) { gifFails++; return nullptr; }
+  if (!g) { gifFailed(); diagIdle(); return nullptr; }
   g->begin(GIF_PALETTE_RGB565_LE);
-  String p = monPath(sp);
-  if (!g->open(p.c_str(), gOpen, gClose, gRead, gSeek, gDraw)) { delete g; gifFails++; return nullptr; }
+  char p[40];
+  snprintf_P(p, sizeof(p), PSTR("/m/%s.gif"), sp);
+  if (!g->open(p, gOpen, gClose, gRead, gSeek, gDraw)) { delete g; gifFailed(); diagIdle(); return nullptr; }
   int cw = min(64, g->getCanvasWidth()), ch = min(64, g->getCanvasHeight());
   gifX = bx + (64 - cw) / 2;
   gifY = by + (64 - ch);
+  diagIdle();
   return g;
 }
 
@@ -160,6 +178,7 @@ static void openGifAt(const char* sp, int bx, int by) {
 
 // Primeiro quadro, parado (abre, desenha e fecha)
 static void drawStill(const char* sp, int bx, int by) {
+  if (gifHold) { stillSkipped = true; return; }
   uiPauseGif();
   AnimatedGIF* g = gifOpenAt(sp, bx, by);
   if (!g) return;
@@ -489,7 +508,8 @@ static void drawCardAll() {
   cardLine(y, "SEQUENCIA", String(streakNow()) + " DIAS  (MELHOR " + trainer.bestStreak + ")"); y += 16;
   cardLine(y, "TAREFAS FEITAS", String(trainer.tasksDone)); y += 16;
   cardLine(y, "CAPTURAS", String(trainer.caught)); y += 16;
-  cardLine(y, "NO PC", String(monCount) + " POKEMON");
+  cardLine(y, "NO PC", String(monCount) + " POKEMON"); y += 16;
+  cardLine(y, "PASSOS HOJE", String(stepsToday()));
   struct tm t = nowTm();
   drawFooter(currentMon(t.tm_hour));
 }
@@ -613,6 +633,17 @@ void uiReloadGif() {
   syncHomeGif(currentMon(t.tm_hour));
 }
 
+// Durante a rede (que precisa de ~28 KB), nada abre o GIF de 24 KB. Ao soltar, abre o da tela atual.
+void uiHoldGif(bool on) {
+  if (on == gifHold) return;
+  gifHold = on;
+  if (on) { uiPauseGif(); return; }
+  purgeTimeWait();
+  if (mode == M_BATTLE && stillSkipped) { stillSkipped = false; drawStill(focus.foe, 166, 22); }
+  stillSkipped = false;
+  uiReloadGif();
+}
+
 // Redesenha só o que depende de dados (sem apagar a tela).
 void uiRefreshData() {
   if (!uiReady) return;
@@ -664,8 +695,18 @@ void uiLoop() {
 
   // GIF que não abriu por falta de memória: tenta de novo a cada 10 s
   static uint32_t gifRetry = 0;
-  bool retryGif = !gif && ms - gifRetry > 10000;
-  if (retryGif) gifRetry = ms;
+  bool retryGif = !gif && !gifHold && ms - gifRetry > 10000;
+  if (retryGif) {
+    gifRetry = ms;
+    purgeTimeWait();  // conexões em TIME_WAIT caem no buraco que o GIF precisa
+  }
+  if (gif) { gifLastOk = ms; gifStuckLogged = false; }
+  else if (!gifStuckLogged && ms - gifLastOk > 180000 && (mode == M_HOME || mode == M_BATTLE)) {
+    gifStuckLogged = true;  // 3 minutos sem GIF: o tamanho do buraco aparece em /api/diag
+    gifFailHeap = ESP.getFreeHeap();
+    gifFailBlock = ESP.getMaxFreeBlockSize();
+    Serial.printf_P(PSTR("[ui] sem GIF ha 3 min, heap %u bloco %u\n"), gifFailHeap, gifFailBlock);
+  }
 
   if (mode == M_BATTLE) {
     if (retryGif) { Mon* fm = findMon(focus.uid); if (fm) openGifAt(fm->sp, 8, 116); }

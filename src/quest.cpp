@@ -142,6 +142,12 @@ void encounterRun() {
   uiDrawAll();
 }
 
+void onStepsGoal() {
+  trainer.balls++;
+  saveTrainer();
+  encounterMaybe(ENC_STEPS, 50);
+}
+
 void onTasksDone(int n) {
   if (n <= 0) return;
   trainer.tasksDone += n;

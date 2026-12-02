@@ -148,6 +148,43 @@ Coloque no fim do atalho a ação **Mostrar Resultado** com o conteúdo do URL e
 
 ---
 
+## Atalho 5: passos do dia (Apple Watch)
+
+Algumas vezes por dia, o iPhone lê os **passos de hoje** no app Saúde e registra o total na base Atividades (Tipo = **Passos**). O relógio paga só a diferença desde a última vez: **500 passos = +1 XP para o time todo**, até 20.000 passos por dia (no máximo 40 XP). Se uma execução falhar, a próxima recupera tudo.
+
+Ao bater **10.000 passos** no dia: +1 Pokébola, +10 XP para Planta e Fantasma (o mesmo bônus da Caminhada) e 50% de chance de um Pokémon selvagem aparecer.
+
+App **Atalhos** → aba **Automação** → **+** → **Hora do Dia** → crie **três automações iguais** (por exemplo 12:00, 18:00 e 22:30), **Diariamente** → **Executar Imediatamente**. Ações:
+
+1. **Encontrar Amostras de Saúde**
+   - Tipo: **Passos**
+   - Filtros: **Data de Início** · **é hoje**, e **Fonte** · **é** · seu **Apple Watch**. O filtro de fonte evita somar os passos do iPhone e do Watch juntos (o Saúde mostra sem duplicar, mas o Atalhos soma tudo). Na primeira vez, confira o número com o do app Saúde.
+2. **Calcular Estatísticas**: **Soma** das amostras da ação 1.
+3. **Arredondar Número**: resultado da ação 2.
+4. **Se**: **Número Arredondado** · **é maior que** · `0`. Dentro do Se:
+   1. **Data Atual**, depois **Formatar Data**: Personalizado → `yyyy-MM-dd`.
+   2. **Texto**, com este conteúdo. Onde está entre colchetes, toque e insira a variável:
+      - `[Número Arredondado]`: resultado da ação 3
+      - `[Data Formatada]`: resultado do passo anterior
+
+      ```json
+      {"parent":{"type":"data_source_id","data_source_id":"429e6c68-1b68-8102-9d94-000b06977241"},"properties":{"Atividade":{"title":[{"text":{"content":"Passos"}}]},"Tipo":{"select":{"name":"Passos"}},"Passos":{"number":[Número Arredondado]},"Data":{"date":{"start":"[Data Formatada]"}},"Origem":{"select":{"name":"Apple Watch"}}}}
+      ```
+
+   3. **Obter Conteúdo do URL**: igual ao passo 5 do Atalho 1 (POST, os 3 cabeçalhos, Corpo da Solicitação = **Arquivo** → variável **Texto**).
+5. **Fim do Se**.
+
+**Avisos:**
+
+- Com o iPhone **bloqueado**, o Saúde não libera os dados e a execução falha sem aviso. Tudo bem: a próxima recupera o total do dia.
+- Rodar várias vezes no mesmo dia **não dá XP em dobro**: o relógio guarda quantos passos já pagou.
+- Passos não conflitam com os Atalhos 2 e 4 (são outro tipo de atividade).
+- A base Atividades precisa da coluna **Passos** (número) e da opção **Passos** em **Tipo**.
+
+**Para testar:** rode a automação à mão com 3.000 passos (+6 XP); de novo com 3.200 (0 XP); com 10.100 (+14 XP, +1 Pokébola e o aviso de meta). No dia seguinte a contagem recomeça.
+
+---
+
 ## Conferir
 
 Rode o Atalho 1 uma vez. Em segundos aparece uma linha nova na base **Atividades** do Notion, com "Contado" desmarcado. Em até 5 minutos o relógio mostra o aviso de XP e a linha fica marcada.

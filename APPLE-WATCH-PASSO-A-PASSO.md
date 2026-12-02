@@ -133,8 +133,14 @@ Na primeira vez, o iPhone pede permissão para ler o Saúde: permita **Minutos d
 
 ---
 
+## Passos do dia
+
+Além dos treinos, o relógio converte os **passos do dia** em XP: 500 passos = +1 XP para o time todo (até 20.000 passos). Ao chegar em 10.000: +1 Pokébola, +10 XP para Planta e Fantasma e 50% de chance de encontro. O passo a passo da automação está no **Atalho 5** de `ATALHOS-IPHONE.md`. Rodar mais de uma vez no dia não dá XP em dobro.
+
+---
+
 ## Cuidados
 
-- **Não use também a automação das 21:30** (resumo do dia): o mesmo treino contaria duas vezes.
+- **Não use também a automação das 21:30** (resumo do dia): o mesmo treino contaria duas vezes. Os passos (Atalho 5) são outro tipo e não conflitam.
 - Os botões manuais (como o "acad counter") são para atividades **sem o Watch no pulso**.
 - Se você renovar o token do Notion, troque em todos os atalhos e automações (cabeçalho Authorization) e no painel do relógio.

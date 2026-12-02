@@ -28,31 +28,49 @@ static void startWifi() {
   else WiFi.softAP("Relogio-Pokemon");
 }
 
+// Aviso para mostrar no fim da rodada de rede (o último vence), com o GIF já de volta.
+static char pendingToast[48] = "";
+static void setToast(const String& s) { strlcpy(pendingToast, s.c_str(), sizeof(pendingToast)); }
+
 static void doFetchTasks() {
-  uiPauseGif();  // libera memória para a conexão segura
+  diagStage(1);
   int done = 0;
   bool ok = fetchTasks(&done);
-  uiRefreshData();
   if (ok && done > 0) {
     int ups = awardTeam(10 * done);
     onTasksDone(done);  // +1 Pokébola por tarefa e chance de encontro
-    uiRefreshData();
-    uiToast(ups ? String("LEVEL UP! +") + (10 * done) + " XP TODOS" : String("TAREFA FEITA! +") + (10 * done) + " XP +" + done + " PB");
+    setToast(ups ? String("LEVEL UP! +") + (10 * done) + " XP TODOS" : String("TAREFA FEITA! +") + (10 * done) + " XP +" + done + " PB");
   }
+  diagIdle();
 }
 
 // Atividades novas no Notion (botão, atalho do iPhone ou Apple Watch) viram XP.
 static void doFetchActivities() {
-  uiPauseGif();
+  diagStage(2);
   int total = 0, ups = 0, counted = 0;
   String last;
   {
-    // só existe durante a busca; é liberado antes de reabrir o GIF (que precisa de um bloco contínuo)
+    // só existe durante a busca
     std::unique_ptr<Activity[]> actsP(new (std::nothrow) Activity[5]);
-    if (!actsP) { uiRefreshData(); return; }
+    if (!actsP) { diagIdle(); return; }
     Activity* acts = actsP.get();
     int n = fetchActivities(acts, 5);
     for (int i = 0; i < n; i++) {
+      if (!strcmp(acts[i].tipo, "Passos")) {
+        // calcula numa cópia e só aplica se o Notion confirmou a marcação (senão contaria de novo)
+        StepsState tmp = stepsSt;
+        bool goal = false;
+        int sxp = stepsXp(acts[i], tmp, &goal);
+        if (!markActivity(acts[i].id, sxp)) continue;
+        stepsSt = tmp;
+        stepsSave();
+        int sups = awardSteps(sxp, goal);
+        if (goal) onStepsGoal();
+        if (goal) setToast(String("META 10 MIL PASSOS! +1 PB"));
+        else if (sxp) setToast(sups ? String("LEVEL UP! PASSOS ") + acts[i].steps : String("+") + sxp + " XP PASSOS " + acts[i].steps);
+        yield();
+        continue;
+      }
       int xp = activityXp(acts[i].minutes);
       if (!markActivity(acts[i].id, xp)) continue;  // só dá XP se conseguiu marcar, para não contar duas vezes
       ups += awardActivity(acts[i].tipo, acts[i].minutes, &xp);
@@ -61,11 +79,24 @@ static void doFetchActivities() {
       yield();
     }
   }
-  uiRefreshData();
   if (counted) {
     String what = counted == 1 ? asciiUpper(last) : String(counted) + " ATIVIDADES";
-    uiToast(ups ? String("LEVEL UP! ") + what : String("+") + total + " XP " + what);
+    setToast(ups ? String("LEVEL UP! ") + what : String("+") + total + " XP " + what);
   }
+  diagIdle();
+}
+
+// Uma rodada de rede só: o GIF (24 KB) fica fechado do começo ao fim, em vez de abrir e fechar
+// entre uma busca e outra, o que fragmentava a memória. Os avisos aparecem no fim.
+static void netCycle(bool tasks, bool weather) {
+  pendingToast[0] = 0;
+  uiHoldGif(true);
+  if (tasks) { doFetchTasks(); doFetchActivities(); }
+  if (weather) { diagStage(3); fetchWeather(); diagIdle(); }
+  purgeTimeWait();
+  uiRefreshData();     // desenha os dados novos com o GIF ainda fechado
+  uiHoldGif(false);    // e só então reabre o GIF, no maior bloco livre
+  if (pendingToast[0]) uiToast(pendingToast);
 }
 
 void setup() {
@@ -74,10 +105,12 @@ void setup() {
   Serial.printf_P(PSTR("\n\n[relogio] v%s boot, motivo: %s\n"), FW_VERSION, ESP.getResetReason().c_str());
   Serial.printf_P(PSTR("[relogio] flash real %u, configurada %u, heap %u\n"), ESP.getFlashChipRealSize(), ESP.getFlashChipSize(), ESP.getFreeHeap());
   storeInit();
+  diagBoot();  // guarda o motivo do reinício anterior
   Serial.println(F("[relogio] arquivos ok"));
   loadConfig();
   loadMons();
   questInit();
+  stepsInit();
   Serial.printf_P(PSTR("[relogio] %d pokemon, time %d, pokebolas %u\n"), monCount, teamCount, trainer.balls);
   // Wi-Fi e painel antes da tela: se a tela travar, o painel continua acessível
   startWifi();
@@ -96,33 +129,31 @@ void setup() {
     fetchWeather();
     lastWx = millis();
     uiDrawAll();
-    doFetchTasks();
-    doFetchActivities();
+    netCycle(true, false);
     lastTasks = millis();
     Serial.printf_P(PSTR("[relogio] pronto, heap %u\n"), ESP.getFreeHeap());
   }
 }
 
 void loop() {
+  static uint32_t lastDiag = 0;
+  if (millis() - lastDiag > 1000) { lastDiag = millis(); diagStage(0); }  // atualiza a migalha (heap mínimo)
   webLoop();
   if (apMode) { delay(2); return; }
   uiLoop();
   questTick();
   uint32_t ms = millis();
-  // a cada 5 min; enquanto a primeira busca não deu certo, a cada 1 min
-  // buscas esperam a troca suave de página terminar (senão a tela ficaria escura durante a busca)
-  if (!uiBusy() && (forceFetch || ms - lastTasks > (tasksOk ? 5UL * 60 : 60UL) * 1000)) {
-    forceFetch = false;
-    lastTasks = ms;
-    doFetchTasks();
-    doFetchActivities();
-  }
-  // a cada 15 min; sem clima, a cada 1 min. O GIF fecha durante a busca para sobrar memória.
-  if (!uiBusy() && ms - lastWx > (wx.ok ? 15UL * 60 : 60UL) * 1000) {
-    lastWx = ms;
-    uiPauseGif();
-    fetchWeather();
-    uiRefreshData();
+  // Tarefas a cada 5 min (enquanto a primeira busca não deu certo, a cada 1 min) e clima a cada
+  // 15 min (sem clima, a cada 1 min). Buscas esperam a troca suave de página terminar (senão a
+  // tela ficaria escura durante a busca) e vão juntas numa rodada só, com o GIF fechado uma vez.
+  if (!uiBusy()) {
+    bool dueTasks = forceFetch || ms - lastTasks > (tasksOk ? 5UL * 60 : 60UL) * 1000;
+    bool dueWx = ms - lastWx > (wx.ok ? 15UL * 60 : 60UL) * 1000;
+    if (dueTasks || dueWx) {
+      if (dueTasks) { forceFetch = false; lastTasks = ms; }
+      if (dueWx) lastWx = ms;
+      netCycle(dueTasks, dueWx);
+    }
   }
   // XP de clima: conta os minutos em que o clima combina com quem está na tela
   Mon* wxMon; bool wxUp;

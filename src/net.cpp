@@ -6,6 +6,9 @@
 #include <ArduinoJson.h>
 #include <time.h>
 #include <memory>
+#include <LittleFS.h>
+#include <lwip/tcp.h>
+#include <lwip/priv/tcp_priv.h>  // declara tcp_tw_pcbs
 // Validar o certificado do Notion precisa de ~5 KB a mais de RAM durante a conexão, o que não
 // cabe no ESP8266 junto com o GIF (a v1.5.0 entrou em loop de reinício). Fica desligado; para
 // tentar de novo, compile com -DNOTION_VERIFY_CERT=1.
@@ -29,6 +32,12 @@ static uint32_t fnv1a(const char* s) {
 }
 
 static bool timeValid() { return time(nullptr) > 1700000000; }
+
+// Cada conexão fechada deixa um tcp_pcb em TIME_WAIT por até 2 min. São pequenos, mas caem no
+// buraco que o GIF (24 KB contínuos) precisa. Derruba todos depois de cada rodada de rede.
+void purgeTimeWait() {
+  while (tcp_tw_pcbs) tcp_abort(tcp_tw_pcbs);
+}
 
 // Uma chamada à API do Notion. Se `out` vier, lê a resposta (com filtro opcional).
 // O certificado do servidor é conferido contra as raízes de certs.h; sem hora certa não dá
@@ -54,16 +63,20 @@ static int notionCall(const char* method, const String& path, const String& body
   BearSSL::WiFiClientSecure client;
   client.setInsecure();
 #endif
-  if (client.probeMaxFragmentLength("api.notion.com", 443, 1024)) client.setBufferSizes(1024, 512);
-  else client.setBufferSizes(16384, 512);  // os pedidos são pequenos: 512 bytes de envio bastam
+  // O Notion (Cloudflare) não aceita fragmentos pequenos (MFLN): sondar só gastaria uma conexão
+  // a mais por chamada. Os pedidos são pequenos: 512 bytes de envio bastam.
+  client.setBufferSizes(16384, 512);
   HTTPClient http;
   http.useHTTP10(true);
   http.setTimeout(15000);
-  if (!http.begin(client, "https://api.notion.com/v1/" + path)) return -1;
+  uint8_t prevStage = diagGetStage();
+  diagStage(8);  // se o relógio reiniciar aqui, a migalha mostra que foi na conexão segura
+  if (!http.begin(client, "https://api.notion.com/v1/" + path)) { diagStage(prevStage); return -1; }
   http.addHeader("Authorization", "Bearer " + cfg.token);
   http.addHeader("Notion-Version", "2025-09-03");
   http.addHeader("Content-Type", "application/json");
   int code = http.sendRequest(method, body);
+  diagStage(prevStage);
   if (code == 200 && out) {
     DeserializationError err = filter
       ? deserializeJson(*out, http.getStream(), DeserializationOption::Filter(*filter))
@@ -85,20 +98,10 @@ static int notionCall(const char* method, const String& path, const String& body
 }
 
 // ---------- tarefas ----------
-// Conclusão = tarefa marcada como Finalizado, editada desde a última busca, que estava aberta
-// na busca anterior e ainda não deu XP. Tarefa apagada, movida ou de outra base não conta.
-// O estado (abertas e já premiadas) só fica na memória durante a busca, com o GIF fechado.
-void forgetTaskState() { resetTaskState(); }
-
-static bool inList(const uint32_t* a, int n, uint32_t h) {
-  for (int i = 0; i < n; i++) if (a[i] == h) return true;
-  return false;
-}
-
-static void pushDone(TaskState& ts, uint32_t h) {
-  if (ts.nDone == MAX_DONE) { memmove(ts.done, ts.done + 1, (MAX_DONE - 1) * 4); ts.nDone--; }
-  ts.done[ts.nDone++] = h;
-}
+// Lista da tela: tarefas abertas (Finalizado desmarcado), urgentes primeiro.
+// XP: tarefa Finalizado com "XP dado" desmarcado e editada depois de cfg.taskCut. O relógio marca
+// "XP dado" no Notion e só dá o XP se o Notion confirmou (200), igual às Atividades. Assim a
+// tarefa nunca conta duas vezes e não depende de ter sido vista aberta antes.
 
 static String isoTime(time_t t) {
   struct tm g; gmtime_r(&t, &g);
@@ -120,17 +123,80 @@ static bool lastPage(JsonDocument& doc, String& cursor) {
   return false;
 }
 
+// Estado do formato antigo (até a v1.6.3): quais tarefas já tinham dado XP. Só é lido uma vez,
+// na migração, e o arquivo é apagado quando a migração termina.
+struct LegacyTaskState {
+  uint32_t since;
+  uint16_t nOpen, nDone;
+  uint32_t open[120];
+  uint32_t done[64];
+};
+static const char* LEGACY_TASKS = "/tasks.bin";
+
+static bool inList(const uint32_t* a, int n, uint32_t h) {
+  for (int i = 0; i < n; i++) if (a[i] == h) return true;
+  return false;
+}
+
+static bool markTaskPaid(const char* id) {
+  return notionCall("PATCH", String("pages/") + id, String(F("{\"properties\":{\"XP dado\":{\"checkbox\":true}}}"))) == 200;
+}
+
+// Procura tarefas concluídas sem XP dado, marca cada uma e devolve quantas devem dar XP.
+static int payCompletedTasks() {
+  if (!timeValid()) return 0;
+  time_t now = time(nullptr);
+  std::unique_ptr<LegacyTaskState> lg;
+  if (LittleFS.exists(LEGACY_TASKS)) {
+    lg.reset(new (std::nothrow) LegacyTaskState);
+    if (!lg) return 0;  // sem memória agora: tenta de novo na próxima busca
+    if (!loadBlob(LEGACY_TASKS, 1, lg.get(), sizeof(LegacyTaskState)) || lg->nDone > 64) {
+      lg.reset();
+      LittleFS.remove(LEGACY_TASKS);  // arquivo estragado: sem migração (não paga o passado)
+    }
+  }
+  if (!cfg.taskCut) {
+    // migração (uma vez): quem tem o estado antigo recupera os últimos 7 dias; senão, só dali em diante
+    cfg.taskCut = lg ? (uint32_t)(now - 7 * 86400L) : (uint32_t)now;
+    saveConfig();
+  }
+
+  JsonDocument f2;
+  f2["results"][0]["id"] = true;
+  // 2 min de folga: o Notion arredonda a hora de edição para o minuto
+  const String doneFilter = String(F("{\"and\":[{\"property\":\"Finalizado\",\"checkbox\":{\"equals\":true}},"
+                                     "{\"property\":\"XP dado\",\"checkbox\":{\"equals\":false}},"
+                                     "{\"timestamp\":\"last_edited_time\",\"last_edited_time\":{\"on_or_after\":\""))
+                            + isoTime((time_t)cfg.taskCut - 120) + "\"}}]}";
+  int paid = 0;
+  bool complete = false;
+  for (int round = 0; round < 3; round++) {
+    char ids[10][40];
+    int got = 0;
+    {
+      JsonDocument doc;  // some antes dos PATCH: cada um abre uma conexão segura nova
+      if (!queryTasks(doneFilter, "", 10, doc, f2)) break;
+      for (JsonObject res : doc["results"].as<JsonArray>()) {
+        if (got >= 10) break;
+        strlcpy(ids[got++], res["id"] | "", sizeof(ids[0]));
+      }
+    }
+    int marked = 0;
+    for (int i = 0; i < got; i++) {
+      if (!markTaskPaid(ids[i])) break;  // falhou: não dá XP, tenta na próxima busca
+      marked++;
+      if (!(lg && inList(lg->done, lg->nDone, fnv1a(ids[i])))) paid++;  // já premiada pelo método antigo: só marca
+      yield();
+    }
+    if (got < 10) { complete = marked == got; break; }
+    if (marked < got) break;
+  }
+  if (complete && lg) { LittleFS.remove(LEGACY_TASKS); Serial.println(F("[tarefas] migracao concluida")); }
+  return paid;
+}
+
 bool fetchTasks(int* completedOut) {
   *completedOut = 0;
-  std::unique_ptr<TaskState> tsp(new (std::nothrow) TaskState);
-  std::unique_ptr<uint32_t[]> openP(new (std::nothrow) uint32_t[MAX_OPEN]);
-  if (!tsp || !openP) { Serial.println(F("[tarefas] sem memoria")); return false; }
-  TaskState& ts = *tsp;
-  uint32_t* openNow = openP.get();
-  bool tsFresh = !loadTaskState(ts);
-  time_t started = time(nullptr);
-
-  // 1) Todas as tarefas abertas (até MAX_OPEN). As urgentes têm prioridade para ir à tela.
   JsonDocument filter;
   JsonObject r = filter["results"].add<JsonObject>();
   r["id"] = true;
@@ -139,38 +205,48 @@ bool fetchTasks(int* completedOut) {
   filter["has_more"] = true;
   filter["next_cursor"] = true;
 
-  int n = 0, nOpen = 0, pages = 0;
+  int n = 0, pages = 0;
   bool complete = false;
   String cursor;
+  // Coloca uma tarefa na lista da tela. Lista cheia: urgente toma o lugar da última não urgente.
+  auto add = [&](JsonObject res) {
+    uint32_t h = fnv1a(res["id"] | "");
+    for (int i = 0; i < n; i++) if (tasks[i].h == h) return;
+    String name;
+    for (JsonObject t : res["properties"]["Nome"]["title"].as<JsonArray>()) name += t["plain_text"].as<const char*>();
+    name.trim();
+    if (!name.length()) return;
+    bool urgent = !strcmp(res["properties"]["Etapa"]["status"]["name"] | "", "Urgente");
+    int slot = n < MAX_TASKS ? n++ : -1;
+    if (slot < 0 && urgent)
+      for (int i = MAX_TASKS - 1; i >= 0; i--) if (!tasks[i].urgent) { slot = i; break; }
+    if (slot < 0) return;
+    Task& t = tasks[slot];
+    t.h = h;
+    strlcpy(t.name, asciiUpper(name).c_str(), sizeof(t.name));
+    t.urgent = urgent;
+  };
+
+  // 1) Tarefas abertas, até encher a lista da tela
   const String openFilter = F("{\"property\":\"Finalizado\",\"checkbox\":{\"equals\":false}}");
-  while (nOpen < MAX_OPEN) {
+  while (n < MAX_TASKS) {
     JsonDocument doc;
     if (!queryTasks(openFilter, cursor, 10, doc, filter)) break;  // páginas pequenas: menos memória por vez
     if (!pages) taskCount = 0;  // primeira página boa: a lista da tela é refeita aqui mesmo
     pages++;
-    for (JsonObject res : doc["results"].as<JsonArray>()) {
-      uint32_t h = fnv1a(res["id"] | "");
-      if (nOpen < MAX_OPEN) openNow[nOpen++] = h;
-      String name;
-      for (JsonObject t : res["properties"]["Nome"]["title"].as<JsonArray>()) name += t["plain_text"].as<const char*>();
-      name.trim();
-      if (!name.length()) continue;
-      const char* st = res["properties"]["Etapa"]["status"]["name"] | "";
-      bool urgent = !strcmp(st, "Urgente");
-      int slot = n < MAX_TASKS ? n++ : -1;
-      if (slot < 0 && urgent)  // lista cheia: urgente toma o lugar da última não urgente
-        for (int i = MAX_TASKS - 1; i >= 0; i--) if (!tasks[i].urgent) { slot = i; break; }
-      if (slot < 0) continue;
-      Task& t = tasks[slot];
-      t.h = h;
-      strlcpy(t.name, asciiUpper(name).c_str(), sizeof(t.name));
-      t.urgent = urgent;
-    }
+    for (JsonObject res : doc["results"].as<JsonArray>()) add(res);
     if (lastPage(doc, cursor)) { complete = true; break; }
     if (!cursor.length()) break;
     yield();
   }
   if (!pages) return false;
+  // lista cheia e ainda há mais tarefas: busca só as urgentes, para nenhuma ficar de fora
+  if (!complete) {
+    const String urgFilter = F("{\"and\":[{\"property\":\"Finalizado\",\"checkbox\":{\"equals\":false}},"
+                               "{\"property\":\"Etapa\",\"status\":{\"equals\":\"Urgente\"}}]}");
+    JsonDocument doc;
+    if (queryTasks(urgFilter, "", 10, doc, filter)) for (JsonObject res : doc["results"].as<JsonArray>()) add(res);
+  }
 
   // urgentes primeiro, mantendo a ordem do Notion (reordena na própria lista)
   int k = 0;
@@ -182,41 +258,8 @@ bool fetchTasks(int* completedOut) {
   taskCount = n;
   tasksOk = true;
 
-  // 2) Conclusões desde a última busca (a primeira busca só registra o estado)
-  if (!tsFresh && ts.since) {
-    JsonDocument f2;
-    f2["results"][0]["id"] = true;
-    f2["has_more"] = true;
-    f2["next_cursor"] = true;
-    // 2 min de folga: o Notion arredonda a hora de edição para o minuto
-    String doneFilter = String(F("{\"and\":[{\"property\":\"Finalizado\",\"checkbox\":{\"equals\":true}},"
-                                 "{\"timestamp\":\"last_edited_time\",\"last_edited_time\":{\"on_or_after\":\""))
-                        + isoTime(ts.since - 120) + "\"}}]}";
-    bool doneOk = false;
-    cursor = "";
-    for (int page = 0; page < 4; page++) {
-      JsonDocument doc;
-      if (!queryTasks(doneFilter, cursor, 25, doc, f2)) break;
-      for (JsonObject res : doc["results"].as<JsonArray>()) {
-        uint32_t h = fnv1a(res["id"] | "");
-        if (inList(ts.open, ts.nOpen, h) && !inList(ts.done, ts.nDone, h)) { (*completedOut)++; pushDone(ts, h); }
-      }
-      if (lastPage(doc, cursor)) { doneOk = true; break; }
-      if (!cursor.length()) break;
-      yield();
-    }
-    // se falhou no meio, a próxima busca repete a mesma janela (a lista done evita contar duas vezes)
-    if (doneOk) ts.since = started;
-  }
-
-  // 3) Guarda as abertas de agora. Se a lista veio incompleta, mantém também as antigas.
-  if (!complete)
-    for (int i = 0; i < ts.nOpen && nOpen < MAX_OPEN; i++)
-      if (!inList(openNow, nOpen, ts.open[i])) openNow[nOpen++] = ts.open[i];
-  memcpy(ts.open, openNow, nOpen * 4);
-  ts.nOpen = nOpen;
-  if (tsFresh || !ts.since) ts.since = started;
-  saveTaskState(ts);
+  // 2) Conclusões que ainda não deram XP
+  *completedOut = payCompletedTasks();
   return true;
 }
 
@@ -329,8 +372,12 @@ int fetchActivities(Activity* out, int max) {
   r["id"] = true;
   r["properties"]["Tipo"]["select"]["name"] = true;
   r["properties"]["Minutos"]["number"] = true;
+  r["properties"]["Passos"]["number"] = true;
+  r["properties"]["Data"]["date"]["start"] = true;
   JsonDocument doc;
-  String body = String(F("{\"filter\":{\"property\":\"Contado\",\"checkbox\":{\"equals\":false}},\"page_size\":")) + max + "}";
+  // mais antigas primeiro: os passos de dias diferentes chegam na ordem certa
+  String body = String(F("{\"filter\":{\"property\":\"Contado\",\"checkbox\":{\"equals\":false}},"
+                         "\"sorts\":[{\"timestamp\":\"created_time\",\"direction\":\"ascending\"}],\"page_size\":")) + max + "}";
   if (notionCall("POST", "data_sources/" + cfg.actDs + "/query", body, &doc, &filter) != 200) return -1;
   int n = 0;
   for (JsonObject res : doc["results"].as<JsonArray>()) {
@@ -339,6 +386,9 @@ int fetchActivities(Activity* out, int max) {
     strlcpy(a.id, res["id"] | "", sizeof(a.id));
     strlcpy(a.tipo, res["properties"]["Tipo"]["select"]["name"] | "Outro", sizeof(a.tipo));
     a.minutes = (int)(res["properties"]["Minutos"]["number"] | 0.0f);
+    float st = res["properties"]["Passos"]["number"] | 0.0f;
+    a.steps = st > 0 ? (uint32_t)st : 0;
+    strlcpy(a.date, res["properties"]["Data"]["date"]["start"] | "", sizeof(a.date));  // só aaaa-mm-dd
   }
   return n;
 }

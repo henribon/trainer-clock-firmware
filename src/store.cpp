@@ -1,4 +1,4 @@
-// Guarda configuração, Pokémon, time e tarefas vistas no LittleFS.
+// Guarda configuração, Pokémon e time no LittleFS.
 #include "app.h"
 #include <LittleFS.h>
 #include <ArduinoJson.h>
@@ -18,7 +18,6 @@ static const char* CFG_FILE = "/cfg.json";
 static const char* MONS_FILE = "/mons.json";
 static const char* SPECIES_FILE = "/species.json";
 static const char* TEAM_FILE = "/team.txt";
-static const char* TASKS_FILE = "/tasks.bin";
 static const char* HOUR_FILE = "/hour.bin";
 
 String monPath(const char* speciesId) { return String("/m/") + speciesId + ".gif"; }
@@ -60,13 +59,14 @@ void loadConfig() {
   cfg.blInvert = d["blinv"] | cfg.blInvert;
   cfg.purple = d["purple"] | cfg.purple;
   cfg.pageFixed = d["fixpage"] | cfg.pageFixed;
+  cfg.taskCut = d["tcut"] | (uint32_t)0;
 }
 
 bool saveConfig() {
   JsonDocument d;
   d["ssid"] = cfg.ssid; d["pass"] = cfg.pass; d["token"] = cfg.token; d["admin"] = cfg.adminPass; d["ds"] = cfg.dsId; d["act"] = cfg.actDs;
   d["city"] = cfg.city; d["lat"] = cfg.lat; d["lon"] = cfg.lon; d["bright"] = cfg.bright;
-  d["blinv"] = cfg.blInvert; d["purple"] = cfg.purple; d["fixpage"] = cfg.pageFixed;
+  d["blinv"] = cfg.blInvert; d["purple"] = cfg.purple; d["fixpage"] = cfg.pageFixed; d["tcut"] = cfg.taskCut;
   File f = LittleFS.open(CFG_FILE, "w");
   if (!f) return false;
   serializeJson(d, f);
@@ -350,14 +350,6 @@ void saveBlob(const char* path, uint32_t ver, const void* data, size_t len) {
   f.write((const uint8_t*)data, len);
   f.close();
 }
-
-bool loadTaskState(TaskState& s) {
-  if (loadBlob(TASKS_FILE, 1, &s, sizeof(s)) && s.nOpen <= MAX_OPEN && s.nDone <= MAX_DONE) return true;
-  s = TaskState();
-  return false;
-}
-void saveTaskState(const TaskState& s) { saveBlob(TASKS_FILE, 1, &s, sizeof(s)); }
-void resetTaskState() { LittleFS.remove(TASKS_FILE); }
 
 bool loadHourTrack(HourTrack& h) {
   if (loadBlob(HOUR_FILE, 2, &h, sizeof(h))) return true;

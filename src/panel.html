@@ -67,6 +67,7 @@ button:disabled{opacity:.5;cursor:wait}
 .tasks .u{color:#000;background:var(--acc);padding:0 4px}
 .msg{font-size:13px;min-height:1.2em}
 .msg.err{color:var(--bad)}.msg.ok{color:var(--acc)}
+details.diag{margin:0 0 14px}details.diag summary{cursor:pointer;color:var(--lav);font-size:12px;letter-spacing:.1em}details.diag pre{white-space:pre-wrap;font-size:12px;color:var(--gry);margin:8px 0 0}
 .foot{font-size:12px;color:var(--gry);display:flex;gap:16px;flex-wrap:wrap}
 .foot a{color:var(--lav)}
 section h2{display:flex;gap:10px;align-items:center}section h2 .sp{flex:1}section h2 small{color:var(--gry);font-size:11px}
@@ -125,6 +126,7 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:1
 <body>
 <div class="wrap">
   <div class="top"><span class="sq"></span><span id="clock">--:--</span><span class="sp"></span><span class="ip" id="ip"></span></div>
+  <div class="msg err" id="busy" hidden>Relógio ocupado, tentando de novo…</div>
   <h1>RELOGIO POKEMON</h1>
   <div class="warn" id="warnPass" hidden>Este painel está sem senha: qualquer pessoa na sua rede pode mudar o relógio. Crie uma senha do painel em Configurações.</div>
 
@@ -190,6 +192,7 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:1
   <section>
     <h2>TREINADOR</h2>
     <div class="stats" id="stats"></div>
+    <p class="hint" id="stepsLine"></p>
     <h2 style="margin-top:4px">INSIGNIAS</h2>
     <p class="hint">Oito ginásios, um por tipo, em ordem. Cada batalha de ginásio é um foco de <span id="gymMin">50</span> minutos contra o líder; terminar vale a insígnia e 3 Pokébolas.</p>
     <div class="badges" id="badges"></div>
@@ -227,7 +230,7 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:1
 
   <section>
     <h2>TAREFAS DO NOTION</h2>
-    <p class="hint">Tarefas ainda não finalizadas. O relógio busca de novo a cada 5 minutos e mostra uma por vez. Marcar uma tarefa como Finalizado dá +10 XP para o time.</p>
+    <p class="hint">Tarefas ainda não finalizadas. O relógio busca de novo a cada 5 minutos e mostra uma por vez. Marcar uma tarefa como Finalizado dá +10 XP para o time; o relógio marca a coluna <b>XP dado</b> no Notion para não contar duas vezes.</p>
     <div class="msg err" id="notionErr"></div>
     <ul class="tasks" id="tasks"></ul>
     <div class="row"><button id="refresh" type="button">Buscar agora</button><span class="msg" id="taskMsg"></span></div>
@@ -269,6 +272,11 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:1
     <div class="row"><input type="file" id="fwFile" accept=".gz,.bin"><button id="fwSend" type="button">Atualizar</button><span class="msg" id="fwMsg"></span></div>
   </section>
 
+  <details class="diag" id="diagBox"><summary>DIAGNÓSTICO</summary>
+    <pre id="diagOut">Carregando…</pre>
+    <div class="row"><button id="diagRefresh" type="button">Atualizar</button></div>
+  </details>
+
   <div class="foot"><span id="fw"></span><span id="mem"></span></div>
 </div>
 
@@ -280,7 +288,14 @@ const msg=(el,t,kind)=>{el.textContent=t||"";el.className="msg"+(kind?" "+kind:"
 const post=async(url,body)=>{const r=await fetch(url,{method:"POST",body,headers:{"X-Relogio":"1"}});let j={};try{j=await r.json()}catch(e){}if(!r.ok||j.ok===false)throw new Error(j.error||("Erro "+r.status));return j;};
 const form=o=>{const f=new URLSearchParams();for(const k in o)f.append(k,o[k]);return f;};
 const typeOpts=sel=>TYPES.map(([v,l])=>`<option value="${v}"${v===sel?" selected":""}>${l}</option>`).join("");
-const gifUrl=sp=>`/m/${sp}.gif?v=${S?S.time:0}`;
+// A URL do GIF só muda com o firmware ou depois de enviar/trocar o GIF daquela espécie aqui.
+// Assim o navegador usa o cache (7 dias) em vez de baixar tudo de novo a cada minuto.
+let bust={};try{bust=JSON.parse(localStorage.getItem("gifBust")||"{}");}catch(e){}
+const bumpGif=id=>{bust[id]=Date.now();try{localStorage.setItem("gifBust",JSON.stringify(bust));}catch(e){}};
+const gifUrl=sp=>`/m/${sp}.gif?v=${S?S.fw:0}${bust[sp]?"-"+bust[sp]:""}`;
+// GIF que o relógio recusou por falta de memória (503): tenta de novo uma vez, daqui a pouco
+document.addEventListener("error",e=>{const i=e.target;
+  if(i.tagName==="IMG"&&i.src.includes("/m/")&&!i.dataset.retry){i.dataset.retry="1";setTimeout(()=>{i.src=i.src+(i.src.includes("&r=")?"":"&r="+Date.now());},6000);}},true);
 const TYPE_NAME=Object.fromEntries(TYPES);
 const monName=m=>m.nick||m.sp.toUpperCase();
 const fmtDate=c=>c?new Date(c*1000).toLocaleDateString("pt-BR",{day:"2-digit",month:"short",year:"numeric"}):"antes da v1.4";
@@ -289,8 +304,15 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",
 
 $("mType").innerHTML=typeOpts("NOR");
 
+let busyTimer=0;
 async function load(){
-  const r=await fetch("/api/state");S=await r.json();render();
+  clearTimeout(busyTimer);
+  let r;
+  try{r=await fetch("/api/state");}catch(e){r=null;}
+  // relógio sem memória livre agora (ele recusa em vez de reiniciar): tenta de novo em 10 s
+  if(!r||r.status===503){$("busy").hidden=false;busyTimer=setTimeout(load,10000);return;}
+  $("busy").hidden=true;
+  S=await r.json();render();
 }
 function pct(el,v){$(el).style.width=Math.max(0,Math.min(100,v))+"%";}
 function render(){
@@ -322,7 +344,7 @@ function render(){
 const byUid=u=>S.mons.find(m=>m.u===u);
 function renderTeam(){
   $("slots").innerHTML=Array.from({length:6},(_,i)=>{const m=byUid(S.team[i]);
-    return m?`<button class="slot${m.u===selUid?" on":""}" type="button" data-pick="${m.u}"><span class="n">${String(i+1).padStart(2,"0")}</span><div class="gifbox"><img alt="" src="${gifUrl(m.sp)}"></div><span class="n">${esc(monName(m))}</span></button>`
+    return m?`<button class="slot${m.u===selUid?" on":""}" type="button" data-pick="${m.u}"><span class="n">${String(i+1).padStart(2,"0")}</span><div class="gifbox"><img alt="" src="${gifUrl(m.sp)}" loading="lazy"></div><span class="n">${esc(monName(m))}</span></button>`
      :`<div class="slot empty">+</div>`}).join("");
   document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{const m=byUid(+b.dataset.pick);box=m.box;selUid=m.u;renderAll();$("detail").scrollIntoView({behavior:"smooth",block:"nearest"});});
 }
@@ -354,7 +376,7 @@ function renderDetail(){
   d.hidden=false;
   const pos=S.team.indexOf(m.u),other=S.boxes>1?(m.box+1)%S.boxes:-1;
   d.innerHTML=`<h2>${esc(monName(m))}<span class="sp"></span><small>CAIXA ${m.box+1}</small></h2>
-    <div class="det"><div class="gifbox"><img alt="" src="${gifUrl(m.sp)}"></div>
+    <div class="det"><div class="gifbox"><img alt="" src="${gifUrl(m.sp)}" loading="lazy"></div>
     <dl><dt>Espécie</dt><dd>${esc(m.sp[0].toUpperCase()+m.sp.slice(1))} · ${TYPE_NAME[m.type]||m.type}</dd>
     <dt>Nível</dt><dd>${m.lv} · ${m.xp}/${m.need} XP</dd><dt>XP total</dt><dd>${m.total}</dd>
     <dt>Capturado</dt><dd>${fmtDate(m.caught)}</dd><dt>No time</dt><dd>${pos>=0?"sim, posição "+(pos+1):"não"}</dd></dl></div>
@@ -394,7 +416,7 @@ function renderSpecies(){
 function renderAll(){renderTeam();renderPC();renderDetail();}
 
 // ---------- encontro ----------
-const SRC=["apareceu de surpresa","apareceu depois de uma tarefa","foi vencido no foco"];
+const SRC=["apareceu de surpresa","apareceu depois de uma tarefa","foi vencido no foco","apareceu ao bater a meta de passos"];
 function renderEnc(){
   const e=S.enc;$("encSec").hidden=!e.active;if(!e.active)return;
   $("encImg").src=gifUrl(e.sp);
@@ -457,6 +479,8 @@ function renderTrainer(){
   const st=[["POKEBOLAS",t.balls,"ganhe com tarefas e focos"],["FOCOS",t.focusDone,`${t.focusMin} min no total`],["SEQUENCIA",`${t.streak} d`,`melhor: ${t.bestStreak} dias`],
     ["POKEDEX",`${caught}/${S.species.length}`,`${seen} vistos`],["CAPTURAS",t.caught,"Pokémon selvagens"],["TAREFAS",t.tasksDone,"concluídas"]];
   $("stats").innerHTML=st.map(([a,b,c])=>`<div class="stat"><span>${a}</span><b>${b}</b><span>${c}</span></div>`).join("");
+  const sp=S.steps||{total:0,goal:10000};
+  $("stepsLine").textContent=`Passos hoje: ${sp.total.toLocaleString("pt-BR")} / ${sp.goal.toLocaleString("pt-BR")}${sp.total>=sp.goal?" ✓ meta batida":""} · 500 passos = +1 XP (Apple Watch, pelo Atalho 5)`;
   $("gymMin").textContent=S.gymMinutes;
   $("badges").innerHTML=S.gyms.map(g=>`<div class="badge${g.won?" won":""}" title="${TYPE_NAME[g.type]}">${g.type}</div>`).join("");
   $("gyms").innerHTML=S.gyms.map((g,i)=>`<li><span class="g">${i+1}. ${(TYPE_NAME[g.type]||g.type).toUpperCase()}</span>
@@ -531,7 +555,7 @@ $("startGo").onclick=async()=>{const g=$("startGo"),m=$("resetMsg"),c=choices[pi
     if(gif.size>160000)throw new Error("O GIF ficou grande demais. Escolha outro.");
     msg(m,"Enviando para o relógio…");
     const fd=new FormData();fd.append("file",gif,c.id+".gif");
-    await post(`/api/upload?id=${encodeURIComponent(c.id)}&type=${c.type}`,fd);
+    await post(`/api/upload?id=${encodeURIComponent(c.id)}&type=${c.type}`,fd);bumpGif(c.id);
     const j=await post("/api/reset",form({confirm:"RECOMECAR",sp:c.id}));
     selUid=j.uid;box=0;choices=[];showChoosing(false);
     msg(m,`Jornada recomeçada! Seu inicial é ${j.sp.toUpperCase()}.`,"ok");await load();
@@ -611,7 +635,7 @@ $("upload").onclick=async()=>{
   if(converted.size>160000)return msg($("upMsg"),"O GIF ficou grande demais. Tente um com menos quadros.","err");
   const fd=new FormData();fd.append("file",converted,id+".gif");
   $("upload").disabled=true;msg($("upMsg"),"Enviando…");
-  try{const j=await post(`/api/upload?id=${encodeURIComponent(id)}&type=${$("mType").value}`,fd);
+  try{const j=await post(`/api/upload?id=${encodeURIComponent(id)}&type=${$("mType").value}`,fd);bumpGif(id);
     if(j.uid)selUid=j.uid;
     msg($("upMsg"),j.isNew?(j.pcFull?"Espécie criada, mas o PC está cheio: nenhum Pokémon novo.":"Espécie criada. Um "+id.toUpperCase()+" foi para o PC."):"GIF de "+id.toUpperCase()+" atualizado.",j.pcFull?"err":"ok");$("file").value="";$("mName").value="";$("prev").textContent="Prévia do GIF";converted=null;await load();
   }catch(e){msg($("upMsg"),e.message,"err");$("upload").disabled=false;}
@@ -632,7 +656,34 @@ $("sendAct").onclick=async()=>{
   $("sendAct").disabled=false;
 };
 
-load();setInterval(load,60000);
+// ---------- diagnóstico ----------
+const RST=["ligou na energia","watchdog de hardware","exceção (travou)","watchdog de software","reinício pelo programa","deep sleep","botão reset"];
+const STAGE=["loop","buscando tarefas","buscando atividades","buscando clima","web /api/state","web /m/ (GIF)","web outro","abrindo GIF","conexão segura (TLS)"];
+const hms=s=>{s=+s||0;const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h} h ${m} min`:`${m} min ${s%60} s`;};
+async function loadDiag(){
+  const o=$("diagOut");
+  try{
+    const r=await fetch("/api/diag");if(!r.ok)throw new Error("Erro "+r.status);
+    const d=await r.json();
+    let t=`Firmware ${d.fw} · ligado há ${hms(d.up)}\nMemória livre ${d.heap} · maior bloco ${d.block} · fragmentação ${d.frag}%\n`;
+    t+=`GIF: ${d.gif?"aberto":"FECHADO há "+d.gifDown+" s"} · falhas ao abrir: ${d.gifFails}`;
+    if(d.gifFails)t+=` (última: memória ${d.gifFailHeap}, bloco ${d.gifFailBlock})`;
+    t+=`\nNotion: ${d.notionErr||"ok"}\n\nÚltimos reinícios (do mais novo):\n`;
+    t+=d.boots.length?d.boots.map((b,i)=>{
+      const why=RST[b.r]||("motivo "+b.r);
+      const exc=b.r===2?` · exceção ${b.x} em 0x${b.epc.toString(16)}`:"";
+      const where=b.v?` · fazendo: ${STAGE[b.st]||b.st} · menor memória ${b.h} · menor bloco ${b.b} · ligado ${hms(b.up)}`:" · sem migalha (queda de energia?)";
+      return `${i+1}. ${why}${exc}${where}`;}).join("\n"):"nenhum registrado ainda";
+    o.textContent=t;
+  }catch(e){o.textContent="Não consegui ler o diagnóstico: "+e.message;}
+}
+$("diagBox").addEventListener("toggle",()=>{if($("diagBox").open)loadDiag();});
+$("diagRefresh").onclick=loadDiag;
+
+// recarrega a cada minuto só com a aba visível (e na hora ao voltar para ela)
+load();
+setInterval(()=>{if(document.visibilityState==="visible")load();},60000);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")load();});
 </script>
 </body>
 </html>
