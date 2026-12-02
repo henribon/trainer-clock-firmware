@@ -1,5 +1,7 @@
 # Plano: telas simples (opção B revisada) + datas especiais — v1.7.0
 
+> **Implementado na v1.7.0.** Mudanças em relação ao plano: nenhuma no layout. As regras de data são conferidas por `tools/check_dates.py`.
+
 Plano para implementar no firmware do Relógio Pokémon. Foi escrito para quem **não acompanhou** a conversa de design: tudo que precisa saber está aqui.
 
 ## 1. Contexto rápido
