@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <TFT_eSPI.h>
 
-#define FW_VERSION "1.6.5"
+#define FW_VERSION "1.7.1"
 #define MAX_TASKS 24
 #define MAX_TEAM 6
 #define MAX_SPECIES 30  // GIFs diferentes guardados no relógio
@@ -186,6 +186,10 @@ bool gymWon(int g);
 bool gymOpen(int g, String* why);
 uint16_t streakNow();
 uint16_t teamMaxLv();
+
+// dates.cpp
+// Data especial do dia (feriado ou comemorativa), ou nullptr. holiday = true se for feriado.
+const char* specialDay(const struct tm& t, bool* holiday);
 
 // ui.cpp
 void uiInit();
