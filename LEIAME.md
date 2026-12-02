@@ -3,6 +3,8 @@
 Firmware para o Smart Weather Clock PRO (ESP-12F / ESP8266 com tela de 240×240).
 Mostra a hora, o clima, as tarefas do Notion e um time de até 6 Pokémon em GIF que ganham XP. Tem modo foco em forma de batalha, Pokémon selvagens para capturar e 8 ginásios com insígnias.
 
+> **Vai mexer no código?** Leia antes o [`AVISO.md`](AVISO.md): as regras que impedem o relógio de travar ou de deixar de aceitar atualização pelo Wi-Fi.
+
 ## Instalar pela primeira vez (adaptador USB-serial)
 
 O USB-C do relógio só dá energia. A gravação é feita com um adaptador USB-serial em 3,3V (FTDI, CH340 ou CP2102) e o [esptool](https://github.com/espressif/esptool).
