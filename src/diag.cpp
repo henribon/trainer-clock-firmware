@@ -10,12 +10,22 @@ static const char* BOOTS_FILE = "/boots.bin";
 // Escrita na RTC é em blocos de 4 bytes: 16 bytes, sem enchimento escondido.
 struct Crumb { uint32_t magic; uint8_t stage; uint8_t pad; uint16_t heapMin, blockMin; uint16_t pad2; uint32_t upSec; };
 
+// Os primeiros 128 bytes da RTC de usuário (blocos 0..31) são do carregador: é ali que a
+// atualização pelo Wi-Fi deixa a ordem "instale no próximo boot" (eboot_command, 0x60001200).
+// Na v1.6.4–v1.7.1 a migalha ficava no bloco 0 e apagava essa ordem logo depois do envio,
+// então nenhuma atualização instalava. A migalha fica a partir do bloco 32.
+static const uint32_t CRUMB_SLOT = 32;
+
 static Crumb cr;
 static bool crInit = false;
+static bool frozen = false;  // atualização gravada: nada mais escreve na RTC até reiniciar
 
 static uint16_t clamp16(uint32_t v) { return v > 65535 ? 65535 : (uint16_t)v; }
 
+void diagFreeze() { frozen = true; }
+
 void diagStage(uint8_t s) {
+  if (frozen) return;
   if (!crInit) {
     memset(&cr, 0, sizeof(cr));
     cr.magic = MAGIC;
@@ -27,7 +37,7 @@ void diagStage(uint8_t s) {
   if (h < cr.heapMin) cr.heapMin = h;
   if (b < cr.blockMin) cr.blockMin = b;
   cr.upSec = millis() / 1000;
-  ESP.rtcUserMemoryWrite(0, (uint32_t*)&cr, sizeof(cr));
+  ESP.rtcUserMemoryWrite(CRUMB_SLOT, (uint32_t*)&cr, sizeof(cr));
 }
 
 uint8_t diagGetStage() { return crInit ? cr.stage : 0; }
@@ -44,7 +54,7 @@ bool diagLoadBoots(BootLog& l) {
 
 void diagBoot() {
   Crumb old;
-  bool ok = ESP.rtcUserMemoryRead(0, (uint32_t*)&old, sizeof(old)) && old.magic == MAGIC;
+  bool ok = ESP.rtcUserMemoryRead(CRUMB_SLOT, (uint32_t*)&old, sizeof(old)) && old.magic == MAGIC;
   rst_info* ri = ESP.getResetInfoPtr();
   BootRec r;
   memset(&r, 0, sizeof(r));

@@ -139,6 +139,7 @@ static void plain(char* dst, size_t n, const char* src) {
 // memória livre enquanto o GIF está aberto. O PC pode ter 30 Pokémon: a lista vai item a item.
 static void handleState() {
   diagStage(4);
+  if (lowMem()) uiFreeGifForWeb();  // o GIF ocupa ~24 KB: com ele fechado, a resposta cabe
   if (lowMem()) return sendBusy();
   server.sendHeader("Cache-Control", "no-store");
   server.chunkedResponseModeStart(200, "application/json");
@@ -276,6 +277,7 @@ static bool handleGifRequest() {
   const String& u = server.uri();
   if (!u.startsWith("/m/") || !u.endsWith(".gif")) return false;
   diagStage(5);
+  if (lowMem()) uiFreeGifForWeb();
   if (lowMem()) { sendBusy(); return true; }
   String id = u.substring(3, u.length() - 4);
   if (!validId(id)) { server.send(404, "text/plain", "nao encontrado"); return true; }
@@ -527,6 +529,7 @@ static void handleOtaChunk() {
     if (Update.write(up.buf, up.currentSize) != up.currentSize) otaErr = Update.getErrorString();
   } else if (up.status == UPLOAD_FILE_END) {
     if (!Update.end(true)) otaErr = Update.getErrorString();
+    else diagFreeze();  // a ordem de instalar está na RTC: nada pode escrever por cima até reiniciar
   } else if (up.status == UPLOAD_FILE_ABORTED) {
     Update.end();
     otaErr = "Envio interrompido";

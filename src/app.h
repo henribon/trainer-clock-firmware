@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <TFT_eSPI.h>
 
-#define FW_VERSION "1.7.1"
+#define FW_VERSION "1.7.2"
 #define MAX_TASKS 24
 #define MAX_TEAM 6
 #define MAX_SPECIES 30  // GIFs diferentes guardados no relógio
@@ -205,6 +205,7 @@ void uiLoop();
 void uiToast(const String& msg);
 void uiReloadGif();
 void uiPauseGif();
+void uiFreeGifForWeb();        // painel sem memória para responder: fecha o GIF por ~10 s
 void uiHoldGif(bool on);        // true: nada abre o GIF (rede em andamento); false: abre o GIF da tela atual
 void uiGifDiag(uint32_t* failHeap, uint32_t* failBlock, uint32_t* downSec);  // memória na última falha e há quanto tempo sem GIF
 String asciiUpper(const String& s);
@@ -218,6 +219,7 @@ struct BootLog { uint8_t n; uint8_t pad[3]; BootRec r[BOOT_LOG]; };  // r[0] = o
 void diagStage(uint8_t s);
 uint8_t diagGetStage();
 void diagIdle();               // volta ao estágio 0 (barato; chamar à vontade)
+void diagFreeze();             // atualização gravada: para de escrever na RTC (não apaga a ordem do carregador)
 void diagBoot();               // depois de storeInit(): guarda o motivo do reinício anterior
 bool diagLoadBoots(BootLog& l);
 

@@ -3,6 +3,8 @@
 Firmware para o Smart Weather Clock PRO (ESP-12F / ESP8266 com tela de 240×240).
 Mostra a hora, o clima, as tarefas do Notion e um time de até 6 Pokémon em GIF que ganham XP. Tem modo foco em forma de batalha, Pokémon selvagens para capturar e 8 ginásios com insígnias.
 
+> **Vai mexer no código?** Leia antes o [`AVISO.md`](AVISO.md): as regras que impedem o relógio de travar ou de deixar de aceitar atualização pelo Wi-Fi.
+
 ## Instalar pela primeira vez (adaptador USB-serial)
 
 O USB-C do relógio só dá energia. A gravação é feita com um adaptador USB-serial em 3,3V (FTDI, CH340 ou CP2102) e o [esptool](https://github.com/espressif/esptool).
@@ -21,7 +23,7 @@ Ligação, com a antena do módulo para cima (fileira do lado do USB-C, de cima 
 Passo a passo completo em [`firmware/COMANDOS.txt`](firmware/COMANDOS.txt). O comando principal:
 
 ```bash
-esptool --port COM7 --before no-reset --baud 115200 write-flash 0x0 relogio-pokemon-v1.7.1.bin 0x200000 relogio-pokemon-v1.7.1-dados.bin
+esptool --port COM7 --before no-reset --baud 115200 write-flash 0x0 relogio-pokemon-v1.7.2.bin 0x200000 relogio-pokemon-v1.7.2-dados.bin
 ```
 
 Na primeira vez, o relógio cria a rede **Relogio-Pokemon**. Conecte nela, abra `192.168.4.1` e configure o Wi-Fi (2,4 GHz), o token do Notion e a **senha do painel**.
