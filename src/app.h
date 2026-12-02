@@ -205,6 +205,7 @@ void uiLoop();
 void uiToast(const String& msg);
 void uiReloadGif();
 void uiPauseGif();
+void uiFreeGifForWeb();        // painel sem memória para responder: fecha o GIF por ~10 s
 void uiHoldGif(bool on);        // true: nada abre o GIF (rede em andamento); false: abre o GIF da tela atual
 void uiGifDiag(uint32_t* failHeap, uint32_t* failBlock, uint32_t* downSec);  // memória na última falha e há quanto tempo sem GIF
 String asciiUpper(const String& s);

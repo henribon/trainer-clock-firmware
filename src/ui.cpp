@@ -156,6 +156,16 @@ static void gDraw(GIFDRAW* d) {
   }
 }
 
+static uint32_t gifRetry = 0;       // millis() da última tentativa de reabrir o GIF
+
+// O painel pediu dados e falta memória: fecha o GIF e só tenta reabrir daqui a ~10 s, quando as
+// respostas já saíram (reabrir no meio delas deixaria conexões no buraco que o GIF precisa).
+void uiFreeGifForWeb() {
+  if (!gif) return;
+  uiPauseGif();
+  gifRetry = millis();
+}
+
 void uiPauseGif() {
   if (gif) { gif->close(); delete gif; gif = nullptr; }
   gifKey[0] = 0;
@@ -684,7 +694,6 @@ void uiLoop() {
   if (wantMode() != mode) { uiDrawAll(); return; }
 
   // GIF que não abriu por falta de memória: tenta de novo a cada 10 s
-  static uint32_t gifRetry = 0;
   bool retryGif = !gif && !gifHold && ms - gifRetry > 10000;
   if (retryGif) {
     gifRetry = ms;
