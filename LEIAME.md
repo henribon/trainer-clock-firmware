@@ -21,7 +21,7 @@ Ligação, com a antena do módulo para cima (fileira do lado do USB-C, de cima 
 Passo a passo completo em [`firmware/COMANDOS.txt`](firmware/COMANDOS.txt). O comando principal:
 
 ```bash
-esptool --port COM7 --before no-reset --baud 115200 write-flash 0x0 relogio-pokemon-v1.7.1.bin 0x200000 relogio-pokemon-v1.7.1-dados.bin
+esptool --port COM7 --before no-reset --baud 115200 write-flash 0x0 relogio-pokemon-v1.7.2.bin 0x200000 relogio-pokemon-v1.7.2-dados.bin
 ```
 
 Na primeira vez, o relógio cria a rede **Relogio-Pokemon**. Conecte nela, abra `192.168.4.1` e configure o Wi-Fi (2,4 GHz), o token do Notion e a **senha do painel**.

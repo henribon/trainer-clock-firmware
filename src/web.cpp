@@ -527,6 +527,7 @@ static void handleOtaChunk() {
     if (Update.write(up.buf, up.currentSize) != up.currentSize) otaErr = Update.getErrorString();
   } else if (up.status == UPLOAD_FILE_END) {
     if (!Update.end(true)) otaErr = Update.getErrorString();
+    else diagFreeze();  // a ordem de instalar está na RTC: nada pode escrever por cima até reiniciar
   } else if (up.status == UPLOAD_FILE_ABORTED) {
     Update.end();
     otaErr = "Envio interrompido";
