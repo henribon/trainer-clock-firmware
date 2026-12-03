@@ -47,7 +47,7 @@ static void doFetchTasks() {
 // Atividades novas no Notion (botão, atalho do iPhone ou Apple Watch) viram XP.
 static void doFetchActivities() {
   diagStage(2);
-  int total = 0, ups = 0, counted = 0;
+  int total = 0, ups = 0, counted = 0, exBall = -1;
   String last;
   {
     // só existe durante a busca
@@ -65,8 +65,9 @@ static void doFetchActivities() {
         stepsSt = tmp;
         stepsSave();
         int sups = awardSteps(sxp, goal);
-        if (goal) onStepsGoal();
-        if (goal) setToast(String("META 10 MIL PASSOS! +1 PB"));
+        int exBall = goal ? onStepsGoal() : -1;
+        if (exBall >= 0) setToast(exerciseMsg(exBall));
+        else if (goal) setToast(String("META 10 MIL PASSOS! +1 PB"));
         else if (sxp) setToast(sups ? String("LEVEL UP! PASSOS ") + acts[i].steps : String("+") + sxp + " XP PASSOS " + acts[i].steps);
         yield();
         continue;
@@ -76,10 +77,12 @@ static void doFetchActivities() {
       ups += awardActivity(acts[i].tipo, acts[i].minutes, &xp);
       total += xp; counted++;
       last = acts[i].tipo;
+      if (isExercise(acts[i].tipo)) { int b = onExerciseDay(); if (b >= 0) exBall = b; }
       yield();
     }
   }
-  if (counted) {
+  if (exBall >= 0) setToast(exerciseMsg(exBall));  // a bola da sequência vale mais que o aviso de XP
+  else if (counted) {
     String what = counted == 1 ? asciiUpper(last) : String(counted) + " ATIVIDADES";
     setToast(ups ? String("LEVEL UP! ") + what : String("+") + total + " XP " + what);
   }

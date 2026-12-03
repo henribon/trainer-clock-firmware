@@ -285,7 +285,8 @@ UT_CASE(web_estado_resumo_do_relogio) {
   get("/api/state");
   TEST_ASSERT_EQUAL(200, g_resp.code);
   TEST_ASSERT_TRUE(g_resp.chunked);
-  TEST_ASSERT_TRUE(bodyHas("\"fw\":\"1.7.2\""));
+  TEST_ASSERT_TRUE(bodyHas("\"fw\":\"" FW_VERSION "\""));
+  TEST_ASSERT_TRUE(bodyHas("\"great\":0,\"ultra\":0,\"master\":0,\"nextBall\":"));
   TEST_ASSERT_TRUE(bodyHas("\"ap\":false"));
   TEST_ASSERT_TRUE(bodyHas("\"ip\":\"192.168.1.50\""));
   TEST_ASSERT_TRUE(bodyHas("\"tokenSet\":true"));
@@ -325,6 +326,7 @@ UT_CASE(web_estado_com_foco_e_encontro_de_especie_conhecida) {
   TEST_ASSERT_TRUE(bodyHas("\"focus\":{\"active\":true"));
   TEST_ASSERT_TRUE(bodyHas("\"foe\":\"pika\""));
   TEST_ASSERT_TRUE(bodyHas("\"enc\":{\"active\":true,\"sp\":\"pika\",\"lv\":4"));
+  TEST_ASSERT_TRUE(bodyHas("\"chances\":[25,40,55,100]"));
   TEST_ASSERT_TRUE(bodyHas("\"type\":\"ELE\"}"));
 }
 
@@ -841,6 +843,16 @@ UT_CASE(web_atividade_da_xp_e_avisa_quando_sobe_de_nivel) {
   post("/api/activity", {{"tipo", "Caminhada"}, {"min", "30"}});
   TEST_ASSERT_EQUAL(200, g_resp.code);
   TEST_ASSERT_TRUE(bodyHas("\"ups\":0"));
+  TEST_ASSERT_EQUAL(1, trainer.exStreak);  // primeiro dia de exercício: sem bola ainda
+  TEST_ASSERT_TRUE(bodyHas("\"exBall\":-1"));
+
+  trainer.exStreak = 13;  // ontem foi o 13º dia: hoje vem a Master Ball
+  trainer.lastExDay = (uint32_t)((g_epoch - 3 * 3600) / 86400) - 1;
+  post("/api/activity", {{"tipo", "Academia"}, {"min", "40"}});
+  TEST_ASSERT_TRUE(bodyHas("\"exBall\":3"));
+  TEST_ASSERT_EQUAL(1, trainer.master);
+  post("/api/activity", {{"tipo", "Outro"}, {"min", "10"}});  // não é exercício
+  TEST_ASSERT_TRUE(bodyHas("\"exBall\":-1"));
 
   mons[0].lv = 1;
   mons[0].xp = needXp(1) - 1;  // qualquer XP leva ao nível seguinte
@@ -908,6 +920,20 @@ UT_CASE(web_encontro_captura_e_foge) {
   post("/api/encounter/catch");
   TEST_ASSERT_EQUAL(200, g_resp.code);
   TEST_ASSERT_TRUE(bodyHas("\"result\":"));
+  TEST_ASSERT_TRUE(bodyHas("\"ball\":0,\"left\":4"));
+
+  // escolhendo a bola: tipo inválido é recusado; Master Ball sempre captura
+  enc.active = true;
+  post("/api/encounter/catch", {{"ball", "7"}});
+  TEST_ASSERT_TRUE(bodyHas("lido"));
+  TEST_ASSERT_EQUAL(400, g_resp.code);
+  post("/api/encounter/catch", {{"ball", "-1"}});
+  TEST_ASSERT_EQUAL(400, g_resp.code);
+  trainer.master = 1;
+  post("/api/encounter/catch", {{"ball", "3"}});
+  TEST_ASSERT_EQUAL(200, g_resp.code);
+  TEST_ASSERT_TRUE(bodyHas("\"result\":1"));
+  TEST_ASSERT_TRUE(bodyHas("\"ball\":3,\"left\":0"));
 
   enc.active = true;
   post("/api/encounter/run");

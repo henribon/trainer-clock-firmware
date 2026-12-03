@@ -424,6 +424,9 @@ UT_CASE(atividades_validas_e_xp_pelo_tempo) {
   TEST_ASSERT_TRUE(validActivity("Academia"));
   TEST_ASSERT_TRUE(validActivity("Outro"));
   TEST_ASSERT_FALSE(validActivity("Xadrez"));
+  TEST_ASSERT_TRUE(isExercise("Corrida"));
+  TEST_ASSERT_FALSE(isExercise("Outro"));  // "Outro" não conta na sequência de exercício
+  TEST_ASSERT_FALSE(isExercise("Xadrez"));
   // 2 min = 1 XP, entre 5 e 60; sem duração vale 30
   TEST_ASSERT_EQUAL(30, activityXp(0));
   TEST_ASSERT_EQUAL(30, activityXp(-3));

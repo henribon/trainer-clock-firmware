@@ -316,6 +316,7 @@ UT_CASE(main_passos_com_meta_pagam_pb_e_avisam) {
   loop();
   TEST_ASSERT_TRUE(stepsSt.goal);     // a meta do dia foi batida
   TEST_ASSERT_EQUAL(balls + 1, (int)trainer.balls);  // +1 Pokébola pela meta
+  TEST_ASSERT_EQUAL(1, (int)trainer.ultra);           // e uma Ultra Ball
 }
 
 UT_CASE(main_passos_sem_marcar_no_notion_nao_contam) {
@@ -389,6 +390,42 @@ UT_CASE(main_atividades_que_nao_marcam_nao_contam) {
   requestFetch();
   loop();
   TEST_ASSERT_EQUAL(xp, m->xp);
+}
+
+UT_CASE(main_atividade_de_exercicio_fecha_a_sequencia_com_master_ball) {
+  setUpMain();
+  timeCom("pika", "ELE", false);
+  trainer = Trainer();
+  trainer.exStreak = 13;  // ontem foi o 13º dia
+  trainer.lastExDay = (uint32_t)((g_epoch - 3 * 3600) / 86400) - 1;
+  gActs = pagina({act("a1", "Corrida", 30, 0, "2026-06-15"), act("a2", "Outro", 10, 0, "2026-06-15")});
+  requestFetch();
+  loop();
+  TEST_ASSERT_EQUAL(14, trainer.exStreak);
+  TEST_ASSERT_EQUAL(1, (int)trainer.master);
+}
+
+UT_CASE(main_atividade_outro_nao_conta_como_exercicio) {
+  setUpMain();
+  timeCom("pika", "ELE", false);
+  trainer = Trainer();
+  gActs = pagina({act("a1", "Outro", 30, 0, "2026-06-15")});
+  requestFetch();
+  loop();
+  TEST_ASSERT_EQUAL(0, trainer.exStreak);
+}
+
+UT_CASE(main_meta_de_passos_fecha_a_sequencia_com_master_ball) {
+  setUpMain();
+  timeCom("pika", "ELE", false);
+  trainer = Trainer();
+  trainer.exStreak = 13;
+  trainer.lastExDay = (uint32_t)((g_epoch - 3 * 3600) / 86400) - 1;
+  gActs = pagina({act("p1", "Passos", 0, 12000, "2026-06-15")});
+  requestFetch();
+  loop();
+  TEST_ASSERT_EQUAL(1, (int)trainer.master);
+  TEST_ASSERT_EQUAL(1, (int)trainer.ultra);
 }
 
 // ---------- clima ----------

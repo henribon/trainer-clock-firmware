@@ -1,7 +1,10 @@
 // Jornada do treinador: foco (batalha), encontros com Pokémon selvagens, Pokébolas e ginásios.
 //
 // Foco: o Pokémon na tela batalha contra um adversário; a vida dele cai conforme o tempo passa.
-//   Terminar dá XP (1 por minuto + bônus) e uma Pokébola, e o adversário vira um encontro.
+//   Terminar dá XP (1 por minuto + bônus) e Pokébolas, e o adversário vira um encontro.
+// Pokébolas: comum, Great (+15%), Ultra (+30%) e Master (sempre captura). Chegam com o tempo
+//   (uma a cada BALL_HOURS horas), tarefas, focos, meta de passos e ginásios. A Master Ball é rara:
+//   só vem de EX_MASTER_DAYS dias seguidos de exercício.
 //   Desistir faz o Pokémon desmaiar: sem XP e a sequência de dias volta a zero.
 // Encontros: surgem ao vencer um foco, ao concluir tarefas e de surpresa na virada da hora.
 //   A espécie é sorteada, com mais chance para as que combinam com o clima.
@@ -24,12 +27,36 @@ static bool timeOk() { return nowEpoch() > 1700000000; }
 static uint32_t rnd(uint32_t n) { return ESP.random() % n; }  // n > 0 em todos os usos
 static uint32_t dayOf(uint32_t t) { return (t - 3 * 3600) / 86400; }  // dia no fuso de -03
 
-void saveTrainer() { saveBlob(TRAINER_FILE, 1, &trainer, sizeof(trainer)); }
+// Formato 1 do treinador (até a v1.7.2): só Pokébolas comuns. Convertido ao carregar.
+struct TrainerV1 {
+  uint32_t balls;
+  uint32_t focusDone, focusMin, focusFail;
+  uint32_t tasksDone, caught;
+  uint16_t streak, bestStreak;
+  uint32_t lastFocusDay;
+  uint8_t badges;
+};
+
+void saveTrainer() { saveBlob(TRAINER_FILE, 2, &trainer, sizeof(trainer)); }
 static void saveFocus() { saveBlob(FOCUS_FILE, 1, &focus, sizeof(focus)); }
 static void saveEnc() { saveBlob(ENC_FILE, 1, &enc, sizeof(enc)); }
 
+static void loadTrainer() {
+  if (loadBlob(TRAINER_FILE, 2, &trainer, sizeof(trainer))) return;
+  trainer = Trainer();
+  TrainerV1 o;
+  if (!loadBlob(TRAINER_FILE, 1, &o, sizeof(o))) return;
+  trainer.balls = o.balls;
+  trainer.focusDone = o.focusDone; trainer.focusMin = o.focusMin; trainer.focusFail = o.focusFail;
+  trainer.tasksDone = o.tasksDone; trainer.caught = o.caught;
+  trainer.streak = o.streak; trainer.bestStreak = o.bestStreak;
+  trainer.lastFocusDay = o.lastFocusDay;
+  trainer.badges = o.badges;
+  saveTrainer();
+}
+
 void questInit() {
-  if (!loadBlob(TRAINER_FILE, 1, &trainer, sizeof(trainer))) trainer = Trainer();
+  loadTrainer();
   if (!loadBlob(FOCUS_FILE, 1, &focus, sizeof(focus))) focus = Focus();
   if (!loadBlob(ENC_FILE, 1, &enc, sizeof(enc))) enc = Encounter();
   focus.foe[sizeof(focus.foe) - 1] = 0;
@@ -102,22 +129,73 @@ static void encounterMaybe(uint8_t src, int pct) {
   if ((int)rnd(100) < pct) encounterStart(pickSpecies(nullptr), wildLevel(), src, 30);
 }
 
-int catchChance() {
-  if (!enc.active) return 0;
-  int c = 40 + 5 * ((int)teamMaxLv() - (int)enc.lv) + (enc.src == ENC_FOCUS ? 20 : 0);
-  return constrain(c, 10, 95);
+// ---------- Pokébolas ----------
+uint32_t* ballSlot(uint8_t ball) {
+  switch (ball) {
+    case BALL_POKE: return &trainer.balls;
+    case BALL_GREAT: return &trainer.great;
+    case BALL_ULTRA: return &trainer.ultra;
+    case BALL_MASTER: return &trainer.master;
+    default: return nullptr;
+  }
 }
 
-int encounterCatch(String& err, uint16_t* uidOut) {
+static String ballName(uint8_t ball) {
+  return ball == BALL_GREAT ? String(F("GREAT BALL")) : String(F("POKEBOLA"));  // as que chegam por tempo
+}
+
+uint32_t nextBallIn() {
+  const uint32_t step = BALL_HOURS * 3600UL;
+  uint32_t n = nowEpoch();
+  if (!timeOk() || !trainer.ballClock || n < trainer.ballClock) return step;
+  uint32_t gone = n - trainer.ballClock;
+  return gone >= step ? 0 : step - gone;
+}
+
+// Pokébola por tempo: uma a cada BALL_HOURS horas, contada pelo horário. 1 em 5 vem Great Ball.
+static void ballClockTick(uint32_t n) {
+  const uint32_t step = BALL_HOURS * 3600UL;
+  if (!trainer.ballClock || n < trainer.ballClock) { trainer.ballClock = n; saveTrainer(); return; }
+  uint32_t k = (n - trainer.ballClock) / step;
+  if (!k) return;
+  if (k > BALL_CATCHUP) { k = BALL_CATCHUP; trainer.ballClock = n; }
+  else trainer.ballClock += k * step;
+  uint8_t best = BALL_POKE;
+  for (uint32_t i = 0; i < k; i++) {
+    uint8_t b = rnd(100) < 20 ? BALL_GREAT : BALL_POKE;
+    (*ballSlot(b))++;
+    if (b > best) best = b;
+  }
+  saveTrainer();
+  String msg = String('+') + k + ' ';
+  msg += k == 1 ? ballName(best) : String(F("POKEBOLAS"));
+  uiToast(msg + '!');
+}
+
+int catchChance(uint8_t ball) {
+  if (!enc.active) return 0;
+  if (ball == BALL_MASTER) return 100;
+  int c = 40 + 5 * ((int)teamMaxLv() - (int)enc.lv) + (enc.src == ENC_FOCUS ? 20 : 0);
+  c = constrain(c, 10, 95);
+  return min(95, c + (ball == BALL_GREAT ? 15 : ball == BALL_ULTRA ? 30 : 0));
+}
+
+int encounterCatch(String& err, uint16_t* uidOut, uint8_t ball) {
+  uint32_t* have = ballSlot(ball);
+  if (!have) { err = F("Tipo de Pokébola inválido"); return -2; }
   if (!enc.active) { err = F("Nenhum Pokémon selvagem agora"); return -2; }
-  if (!trainer.balls) { err = F("Sem Pokébolas. Conclua tarefas ou focos para ganhar mais"); return -2; }
+  if (!*have) {
+    err = ball == BALL_POKE ? String(F("Sem Pokébolas. Elas chegam com o tempo, tarefas e focos"))
+                            : String(F("Você não tem essa bola"));
+    return -2;
+  }
   if (monCount >= MAX_MONS) { err = F("O PC está cheio. Solte alguém antes"); return -2; }
   String nm = asciiUpper(String(enc.sp));
-  trainer.balls--;
+  (*have)--;
   int r;
-  if ((int)rnd(100) < catchChance()) {
+  if ((int)rnd(100) < catchChance(ball)) {
     Mon* m = addMon(enc.sp);
-    if (!m) { trainer.balls++; err = F("O PC está cheio. Solte alguém antes"); return -2; }
+    if (!m) { (*have)++; err = F("O PC está cheio. Solte alguém antes"); return -2; }
     m->lv = enc.lv;
     saveMons();
     trainer.caught++;
@@ -144,10 +222,39 @@ void encounterRun() {
   uiDrawAll();
 }
 
-void onStepsGoal() {
+// Sequência de exercício: um dia conta com uma atividade (menos "Outro") ou a meta de passos.
+// A cada EX_ULTRA_DAYS dias seguidos, uma Ultra Ball; a cada EX_MASTER_DAYS, uma Master Ball.
+uint16_t exStreakNow() {
+  if (!trainer.exStreak || !timeOk()) return trainer.exStreak;
+  return trainer.lastExDay + 1 >= dayOf(nowEpoch()) ? trainer.exStreak : 0;
+}
+
+int onExerciseDay() {
+  if (!timeOk()) return -1;
+  uint32_t d = dayOf(nowEpoch());
+  if (trainer.exStreak && trainer.lastExDay == d) return -1;  // hoje já contou
+  trainer.exStreak = (trainer.exStreak && trainer.lastExDay + 1 == d) ? trainer.exStreak + 1 : 1;
+  trainer.lastExDay = d;
+  if (trainer.exStreak > trainer.bestExStreak) trainer.bestExStreak = trainer.exStreak;
+  int r = -1;
+  if (trainer.exStreak % EX_MASTER_DAYS == 0) { trainer.master++; r = BALL_MASTER; }
+  else if (trainer.exStreak % EX_ULTRA_DAYS == 0) { trainer.ultra++; r = BALL_ULTRA; }
+  saveTrainer();
+  return r;
+}
+
+String exerciseMsg(int ball) {
+  if (ball < 0) return String();
+  String m = ball == BALL_MASTER ? String(F("MASTER BALL! ")) : String(F("ULTRA BALL! "));
+  return m + trainer.exStreak + F(" DIAS DE EXERCICIO");
+}
+
+int onStepsGoal() {
   trainer.balls++;
+  trainer.ultra++;
   saveTrainer();
   encounterMaybe(ENC_STEPS, 50);
+  return onExerciseDay();
 }
 
 void onTasksDone(int n) {
@@ -238,11 +345,16 @@ static void focusWin() {
   int g = focus.gym;
   trainer.focusDone++;
   trainer.focusMin += focus.minutes;
+  // bolas: 1 Pokébola (3 no ginásio); foco de 25+ min soma uma Great Ball, de 50+ min (e ginásio)
+  // uma Ultra Ball; cada 7 dias seguidos de foco, mais uma Ultra Ball
   trainer.balls += isGym ? 3 : 1;
+  if (isGym || focus.minutes >= 50) trainer.ultra++;
+  else if (focus.minutes >= 25) trainer.great++;
   uint32_t d = dayOf(nowEpoch());
   if (trainer.lastFocusDay != d || !trainer.streak) {
     trainer.streak = (trainer.streak && trainer.lastFocusDay + 1 == d) ? trainer.streak + 1 : 1;
     trainer.lastFocusDay = d;
+    if (trainer.streak % 7 == 0) trainer.ultra++;  // cada 7 dias seguidos de foco: Ultra Ball
   }
   if (trainer.streak > trainer.bestStreak) trainer.bestStreak = trainer.streak;
   if (isGym) trainer.badges |= 1 << g;
@@ -285,6 +397,7 @@ void questTick() {
   uint32_t n = nowEpoch();
   if (focus.active && n >= focusEnd()) focusWin();
   if (enc.active && n >= enc.until) { enc.active = false; saveEnc(); uiDrawAll(); }
+  ballClockTick(n);
   // encontro surpresa na virada da hora, das 8h às 21h (cerca de 2 por dia)
   static int lastHour = -1;
   time_t tt = n;

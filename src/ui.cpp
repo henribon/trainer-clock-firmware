@@ -508,13 +508,14 @@ static void drawCardAll() {
   for (int i = 0; i < speciesCount; i++) { if (species[i].dex & DEX_SEEN) seen++; if (species[i].dex & DEX_CAUGHT) caught++; }
   int y = 76;
   cardLine(y, "POKEDEX", String(seen) + " VISTOS  " + caught + " CAPT."); y += 16;
-  cardLine(y, "POKEBOLAS", String(trainer.balls)); y += 16;
+  cardLine(y, "POKEBOLAS", String(trainer.balls) + F("  G") + trainer.great + F(" U") + trainer.ultra + F(" M") + trainer.master); y += 16;
   cardLine(y, "FOCOS", String(trainer.focusDone) + "  (" + trainer.focusMin + " MIN)"); y += 16;
   cardLine(y, "SEQUENCIA", String(streakNow()) + " DIAS  (MELHOR " + trainer.bestStreak + ")"); y += 16;
   cardLine(y, "TAREFAS FEITAS", String(trainer.tasksDone)); y += 16;
   cardLine(y, "CAPTURAS", String(trainer.caught)); y += 16;
   cardLine(y, "NO PC", String(monCount) + " POKEMON"); y += 16;
-  cardLine(y, "PASSOS HOJE", String(stepsToday()));
+  cardLine(y, "PASSOS HOJE", String(stepsToday())); y += 16;
+  cardLine(y, "EXERCICIO", String(exStreakNow()) + F(" DIAS SEGUIDOS"));
   struct tm t = nowTm();
   drawFooter(currentMon(t.tm_hour));
 }

@@ -165,6 +165,8 @@ bool validActivity(const char* tipo) {
   return false;
 }
 
+bool isExercise(const char* tipo) { return validActivity(tipo) && strcmp(tipo, "Outro"); }
+
 // +1 XP a cada 2 minutos, entre 5 e 60. Sem duração: 30.
 int activityXp(int minutes) {
   if (minutes <= 0) return 30;

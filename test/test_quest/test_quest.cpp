@@ -440,6 +440,288 @@ UT_CASE(tarefas_e_meta_de_passos_dao_bolas) {
   rolls({99});
   onStepsGoal();
   TEST_ASSERT_EQUAL(BALLS_START + 7, trainer.balls);
+  TEST_ASSERT_EQUAL(1, trainer.ultra);  // a meta de passos também dá uma Ultra Ball
+}
+
+UT_CASE(chance_de_captura_com_bolas_melhores) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  addTeamMon("AAA", 10);
+  TEST_ASSERT_EQUAL(0, catchChance(BALL_MASTER));  // sem encontro, nem a Master
+  enc.active = true;
+  enc.lv = 10;
+  enc.src = ENC_RANDOM;
+  TEST_ASSERT_EQUAL(40, catchChance(BALL_POKE));
+  TEST_ASSERT_EQUAL(55, catchChance(BALL_GREAT));
+  TEST_ASSERT_EQUAL(70, catchChance(BALL_ULTRA));
+  TEST_ASSERT_EQUAL(100, catchChance(BALL_MASTER));
+  enc.lv = 60;  // difícil: o bônus vale em cima do mínimo de 10
+  TEST_ASSERT_EQUAL(10, catchChance(BALL_POKE));
+  TEST_ASSERT_EQUAL(25, catchChance(BALL_GREAT));
+  TEST_ASSERT_EQUAL(40, catchChance(BALL_ULTRA));
+  enc.lv = 5;
+  enc.src = ENC_FOCUS;  // 85: só a Master passa de 95
+  TEST_ASSERT_EQUAL(95, catchChance(BALL_GREAT));
+  TEST_ASSERT_EQUAL(95, catchChance(BALL_ULTRA));
+  TEST_ASSERT_EQUAL(100, catchChance(BALL_MASTER));
+}
+
+UT_CASE(captura_gasta_o_tipo_de_bola_escolhido) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  addTeamMon("AAA", 5);
+  trainer.balls = 4;
+  trainer.great = 1;
+  trainer.master = 1;
+  enc.active = true;
+  strcpy(enc.sp, "AAA");
+  enc.lv = 60;  // Pokébola 10%, Great 25%
+  enc.src = ENC_RANDOM;
+  String err;
+  rolls({20});  // 20 < 25: a Great Ball pega
+  TEST_ASSERT_EQUAL(1, encounterCatch(err, nullptr, BALL_GREAT));
+  TEST_ASSERT_EQUAL(0, trainer.great);
+  TEST_ASSERT_EQUAL(4, trainer.balls);
+  // sem Great nem Ultra: recusa sem gastar nada
+  enc.active = true;
+  TEST_ASSERT_EQUAL(-2, encounterCatch(err, nullptr, BALL_GREAT));
+  TEST_ASSERT_TRUE(err.indexOf("essa bola") >= 0);
+  TEST_ASSERT_EQUAL(-2, encounterCatch(err, nullptr, BALL_ULTRA));
+  TEST_ASSERT_EQUAL(-2, encounterCatch(err, nullptr, BALL_KINDS));  // tipo que não existe
+  TEST_ASSERT_TRUE(err.indexOf("inv") >= 0);
+  TEST_ASSERT_NULL(ballSlot(BALL_KINDS));
+  TEST_ASSERT_EQUAL(4, trainer.balls);
+  TEST_ASSERT_TRUE(enc.active);
+  // Master Ball: captura mesmo com o pior sorteio
+  rolls({99});
+  TEST_ASSERT_EQUAL(1, encounterCatch(err, nullptr, BALL_MASTER));
+  TEST_ASSERT_EQUAL(0, trainer.master);
+  TEST_ASSERT_EQUAL(2, trainer.caught);
+}
+
+UT_CASE(captura_que_falha_no_pc_devolve_a_bola_do_tipo) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  addTeamMon("AAA", 5);
+  trainer.ultra = 2;
+  enc.active = true;
+  strcpy(enc.sp, "NAO");  // espécie inexistente: o PC não aceita
+  enc.lv = 5;
+  rolls({0});
+  String err;
+  TEST_ASSERT_EQUAL(-2, encounterCatch(err, nullptr, BALL_ULTRA));
+  TEST_ASSERT_EQUAL(2, trainer.ultra);
+}
+
+// Vence um foco comum de `minutes` minutos (já terminado).
+static void winFocus(Mon* m, int minutes) {
+  enc.active = false;
+  focus.active = true;
+  focus.uid = m->uid;
+  focus.start = (uint32_t)kDefaultEpoch - 3 * 3600;
+  focus.minutes = minutes;
+  strcpy(focus.foe, "AAA");
+  focus.foeLv = 4;
+  focus.gym = -1;
+  focusStop();
+}
+
+UT_CASE(foco_longo_da_bolas_melhores) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  Mon* m = addTeamMon("AAA", 5);
+  winFocus(m, 15);  // curto: só a Pokébola
+  TEST_ASSERT_EQUAL(BALLS_START + 1, trainer.balls);
+  TEST_ASSERT_EQUAL(0, trainer.great);
+  TEST_ASSERT_EQUAL(0, trainer.ultra);
+  winFocus(m, 25);  // 25+: e uma Great Ball
+  winFocus(m, 49);
+  TEST_ASSERT_EQUAL(2, trainer.great);
+  TEST_ASSERT_EQUAL(0, trainer.ultra);
+  winFocus(m, 50);  // 50+: Ultra no lugar da Great
+  winFocus(m, 90);
+  TEST_ASSERT_EQUAL(2, trainer.great);
+  TEST_ASSERT_EQUAL(2, trainer.ultra);
+  TEST_ASSERT_EQUAL(BALLS_START + 5, trainer.balls);
+  TEST_ASSERT_EQUAL(0, trainer.master);
+}
+
+UT_CASE(sequencia_de_7_dias_de_foco_da_ultra_ball) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  Mon* m = addTeamMon("AAA", 5);
+  trainer.streak = 6;
+  trainer.lastFocusDay = dayOfT(kDefaultEpoch) - 1;
+  winFocus(m, 15);
+  TEST_ASSERT_EQUAL(7, trainer.streak);
+  TEST_ASSERT_EQUAL(1, trainer.ultra);
+  winFocus(m, 15);  // mesmo dia: a sequência não sobe e não vem outra
+  TEST_ASSERT_EQUAL(1, trainer.ultra);
+  trainer.streak = 7;  // dia 8: nada
+  trainer.lastFocusDay = dayOfT(kDefaultEpoch) - 1;
+  winFocus(m, 15);
+  TEST_ASSERT_EQUAL(1, trainer.ultra);
+  trainer.streak = 13;  // dia 14: mais uma Ultra (foco nunca dá Master)
+  trainer.lastFocusDay = dayOfT(kDefaultEpoch) - 1;
+  winFocus(m, 15);
+  TEST_ASSERT_EQUAL(2, trainer.ultra);
+  TEST_ASSERT_EQUAL(0, trainer.master);
+}
+
+// ---------- sequência de exercício (única fonte de Master Ball) ----------
+
+UT_CASE(exercicio_conta_um_dia_por_vez) {
+  resetQuest();
+  const uint32_t d = dayOfT(kDefaultEpoch);
+  g_epoch = 0;
+  TEST_ASSERT_EQUAL(-1, onExerciseDay());  // sem hora: não conta
+  TEST_ASSERT_EQUAL(0, trainer.exStreak);
+  g_epoch = kDefaultEpoch;
+  TEST_ASSERT_EQUAL(-1, onExerciseDay());  // primeiro dia
+  TEST_ASSERT_EQUAL(1, trainer.exStreak);
+  TEST_ASSERT_EQUAL(d, trainer.lastExDay);
+  TEST_ASSERT_EQUAL(-1, onExerciseDay());  // mesmo dia: não soma
+  TEST_ASSERT_EQUAL(1, trainer.exStreak);
+  g_epoch = kDefaultEpoch + 86400;  // dia seguinte
+  onExerciseDay();
+  TEST_ASSERT_EQUAL(2, trainer.exStreak);
+  TEST_ASSERT_EQUAL(2, trainer.bestExStreak);
+  TEST_ASSERT_EQUAL(2, exStreakNow());
+  g_epoch = kDefaultEpoch + 2 * 86400;  // ontem contou: ainda vale hoje
+  TEST_ASSERT_EQUAL(2, exStreakNow());
+  g_epoch = kDefaultEpoch + 3 * 86400;  // pulou um dia: zerada
+  TEST_ASSERT_EQUAL(0, exStreakNow());
+  onExerciseDay();  // recomeça do 1
+  TEST_ASSERT_EQUAL(1, trainer.exStreak);
+  TEST_ASSERT_EQUAL(2, trainer.bestExStreak);
+  g_epoch = 0;  // sem hora: mostra o que está guardado
+  TEST_ASSERT_EQUAL(1, exStreakNow());
+  trainer.exStreak = 0;
+  TEST_ASSERT_EQUAL(0, exStreakNow());
+  g_epoch = kDefaultEpoch;
+}
+
+UT_CASE(exercicio_7_dias_ultra_e_14_dias_master) {
+  resetQuest();
+  const uint32_t d = dayOfT(kDefaultEpoch);
+  trainer.exStreak = 6;
+  trainer.lastExDay = d - 1;
+  TEST_ASSERT_EQUAL(BALL_ULTRA, onExerciseDay());
+  TEST_ASSERT_EQUAL(1, trainer.ultra);
+  TEST_ASSERT_EQUAL(0, trainer.master);
+  TEST_ASSERT_EQUAL_STRING("ULTRA BALL! 7 DIAS DE EXERCICIO", exerciseMsg(BALL_ULTRA).c_str());
+  trainer.exStreak = 13;  // dia 14: Master no lugar da Ultra
+  trainer.lastExDay = d - 1;
+  TEST_ASSERT_EQUAL(BALL_MASTER, onExerciseDay());
+  TEST_ASSERT_EQUAL(1, trainer.master);
+  TEST_ASSERT_EQUAL(1, trainer.ultra);
+  TEST_ASSERT_EQUAL_STRING("MASTER BALL! 14 DIAS DE EXERCICIO", exerciseMsg(BALL_MASTER).c_str());
+  TEST_ASSERT_EQUAL(0, (int)exerciseMsg(-1).length());
+  trainer.exStreak = 20;  // dia 21: Ultra de novo
+  trainer.lastExDay = d - 1;
+  TEST_ASSERT_EQUAL(BALL_ULTRA, onExerciseDay());
+  trainer.exStreak = 27;  // dia 28: Master
+  trainer.lastExDay = d - 1;
+  TEST_ASSERT_EQUAL(BALL_MASTER, onExerciseDay());
+  TEST_ASSERT_EQUAL(2, trainer.master);
+}
+
+UT_CASE(meta_de_passos_conta_como_dia_de_exercicio) {
+  resetQuest();
+  trainer.exStreak = 13;
+  trainer.lastExDay = dayOfT(kDefaultEpoch) - 1;
+  TEST_ASSERT_EQUAL(BALL_MASTER, onStepsGoal());
+  TEST_ASSERT_EQUAL(1, trainer.master);
+  TEST_ASSERT_EQUAL(1, trainer.ultra);  // a Ultra da meta de passos
+  TEST_ASSERT_EQUAL(-1, onStepsGoal());  // mesmo dia: o dia já contou
+}
+
+UT_CASE(pokebola_por_tempo_a_cada_3_horas) {
+  resetQuest();  // sem espécies: a virada da hora não sorteia encontro
+  const uint32_t step = BALL_HOURS * 3600UL;
+  const uint32_t t0 = (uint32_t)kDefaultEpoch;
+  g_millis = 10000;
+  TEST_ASSERT_EQUAL(step, nextBallIn());  // ainda não começou a contar
+  questTick();  // primeira vez: começa a contar agora
+  TEST_ASSERT_EQUAL(t0, trainer.ballClock);
+  TEST_ASSERT_EQUAL(BALLS_START, trainer.balls);
+  // quase 3 h: nada ainda
+  g_millis += 2000;
+  g_epoch = t0 + step - 60;
+  questTick();
+  TEST_ASSERT_EQUAL(BALLS_START, trainer.balls);
+  TEST_ASSERT_EQUAL(60, nextBallIn());
+  // 3 h: +1 Pokébola (sorteio 99: comum)
+  g_millis += 2000;
+  g_epoch = t0 + step;
+  rolls({99});
+  questTick();
+  TEST_ASSERT_EQUAL(BALLS_START + 1, trainer.balls);
+  TEST_ASSERT_EQUAL(t0 + step, trainer.ballClock);
+  TEST_ASSERT_EQUAL(step, nextBallIn());
+  // 6 h e 10 min: vem Great Ball (sorteio 0 < 20); os 10 min ficam para a próxima
+  g_millis += 2000;
+  g_epoch = t0 + 2 * step + 600;
+  rolls({0});
+  questTick();
+  TEST_ASSERT_EQUAL(1, trainer.great);
+  TEST_ASSERT_EQUAL(BALLS_START + 1, trainer.balls);
+  TEST_ASSERT_EQUAL(t0 + 2 * step, trainer.ballClock);
+  // relógio desligado por 6 h: chegam 2 de uma vez
+  g_millis += 2000;
+  g_epoch = t0 + 4 * step;
+  rolls({99, 0});
+  questTick();
+  TEST_ASSERT_EQUAL(BALLS_START + 2, trainer.balls);
+  TEST_ASSERT_EQUAL(2, trainer.great);
+  // passou do tempo sem tick: a próxima já está pronta
+  g_epoch = t0 + 5 * step + 1;
+  TEST_ASSERT_EQUAL(0, nextBallIn());
+  // dias desligado: no máximo BALL_CATCHUP, e volta a contar de agora
+  g_millis += 2000;
+  g_epoch = t0 + 10 * 86400;
+  rolls({99, 99, 99, 99, 99, 99, 99, 99});
+  questTick();
+  TEST_ASSERT_EQUAL(BALLS_START + 2 + BALL_CATCHUP, trainer.balls);
+  TEST_ASSERT_EQUAL(t0 + 10 * 86400, trainer.ballClock);
+  // o relógio voltou no tempo: recomeça a contar
+  TEST_ASSERT_EQUAL(BALLS_START + 2 + BALL_CATCHUP, trainer.balls);
+  g_epoch = t0;
+  TEST_ASSERT_EQUAL(step, nextBallIn());
+  g_millis += 2000;
+  questTick();
+  TEST_ASSERT_EQUAL(t0, trainer.ballClock);
+  // sem hora certa
+  g_epoch = 0;
+  TEST_ASSERT_EQUAL(step, nextBallIn());
+  g_epoch = kDefaultEpoch;
+}
+
+UT_CASE(questinit_converte_treinador_do_formato_antigo) {
+  resetQuest();
+  struct {
+    uint32_t balls, focusDone, focusMin, focusFail, tasksDone, caught;
+    uint16_t streak, bestStreak;
+    uint32_t lastFocusDay;
+    uint8_t badges;
+  } old = {12, 3, 75, 1, 9, 4, 2, 5, 20000, 7};
+  saveBlob("/trainer.bin", 1, &old, sizeof(old));
+  questInit();
+  TEST_ASSERT_EQUAL(12, trainer.balls);
+  TEST_ASSERT_EQUAL(3, trainer.focusDone);
+  TEST_ASSERT_EQUAL(75, trainer.focusMin);
+  TEST_ASSERT_EQUAL(1, trainer.focusFail);
+  TEST_ASSERT_EQUAL(9, trainer.tasksDone);
+  TEST_ASSERT_EQUAL(4, trainer.caught);
+  TEST_ASSERT_EQUAL(2, trainer.streak);
+  TEST_ASSERT_EQUAL(5, trainer.bestStreak);
+  TEST_ASSERT_EQUAL(20000, trainer.lastFocusDay);
+  TEST_ASSERT_EQUAL(7, trainer.badges);
+  TEST_ASSERT_EQUAL(0, trainer.great);
+  TEST_ASSERT_EQUAL(0, trainer.ballClock);
+  Trainer again;  // já foi regravado no formato novo
+  TEST_ASSERT_TRUE(loadBlob("/trainer.bin", 2, &again, sizeof(again)));
+  TEST_ASSERT_EQUAL(12, again.balls);
 }
 
 // ---------- ginásios ----------
@@ -601,6 +883,7 @@ UT_CASE(vitoria_registra_sequencia_e_encontro_do_adversario) {
   TEST_ASSERT_EQUAL(1, trainer.streak);
   TEST_ASSERT_EQUAL(1, trainer.bestStreak);
   TEST_ASSERT_EQUAL(BALLS_START + 1, trainer.balls);
+  TEST_ASSERT_EQUAL(1, trainer.great);  // foco de 30 min: mais uma Great Ball
   TEST_ASSERT_TRUE(enc.active);
   TEST_ASSERT_EQUAL(ENC_FOCUS, enc.src);
   TEST_ASSERT_EQUAL(4, enc.lv);
@@ -678,6 +961,8 @@ UT_CASE(vitoria_de_ginasio_da_insignia_e_nao_gera_encontro) {
   TEST_ASSERT_TRUE(m->lv >= 2);
   TEST_ASSERT_EQUAL(1, trainer.badges & 1);
   TEST_ASSERT_EQUAL(BALLS_START + 3, trainer.balls);
+  TEST_ASSERT_EQUAL(1, trainer.ultra);  // ginásio dá Ultra Ball; Master só pela sequência de exercício
+  TEST_ASSERT_EQUAL(0, trainer.master);
   TEST_ASSERT_FALSE(enc.active);
 }
 

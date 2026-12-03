@@ -184,6 +184,9 @@ static void handleState() {
     tr["focusMin"] = trainer.focusMin; tr["focusFail"] = trainer.focusFail; tr["tasksDone"] = trainer.tasksDone;
     tr["caught"] = trainer.caught; tr["streak"] = streakNow(); tr["bestStreak"] = trainer.bestStreak;
     tr["maxLv"] = teamMaxLv();
+    tr["great"] = trainer.great; tr["ultra"] = trainer.ultra; tr["master"] = trainer.master;
+    tr["nextBall"] = nextBallIn(); tr["ballHours"] = BALL_HOURS;
+    tr["exStreak"] = exStreakNow(); tr["bestExStreak"] = trainer.bestExStreak;
     JsonObject fo = d["focus"].to<JsonObject>();
     fo["active"] = focus.active;
     if (focus.active) {
@@ -194,6 +197,8 @@ static void handleState() {
     en["active"] = enc.active;
     if (enc.active) {
       en["sp"] = enc.sp; en["lv"] = enc.lv; en["until"] = enc.until; en["src"] = enc.src; en["chance"] = catchChance();
+      JsonArray ch = en["chances"].to<JsonArray>();
+      for (uint8_t b = 0; b < BALL_KINDS; b++) ch.add(catchChance(b));
       Species* es = findSpecies(enc.sp); en["type"] = es ? es->type : "NOR";
     }
     server.sendContent_P(PSTR(","));
@@ -468,9 +473,11 @@ static void handleActivity() {
   int xp = 0;
   int ups = awardActivity(tipo.c_str(), minutes, &xp);
   bool logged = createActivity(tipo.c_str(), minutes, xp);
+  int exBall = isExercise(tipo.c_str()) ? onExerciseDay() : -1;
   uiRefreshData();
-  uiToast(ups ? String("LEVEL UP! ") + asciiUpper(tipo) : String("+") + xp + " XP " + asciiUpper(tipo));
-  JsonDocument d; d["ok"] = true; d["xp"] = xp; d["ups"] = ups; d["logged"] = logged;
+  if (exBall >= 0) uiToast(exerciseMsg(exBall));
+  else uiToast(ups ? String("LEVEL UP! ") + asciiUpper(tipo) : String("+") + xp + " XP " + asciiUpper(tipo));
+  JsonDocument d; d["ok"] = true; d["xp"] = xp; d["ups"] = ups; d["logged"] = logged; d["exBall"] = exBall;
   sendJson(d);
 }
 
@@ -496,9 +503,12 @@ static void handleCatch() {
   String err;
   uint16_t uid = 0;
   String name = asciiUpper(String(enc.sp));
-  int r = encounterCatch(err, &uid);
+  int ball = server.hasArg("ball") ? server.arg("ball").toInt() : BALL_POKE;
+  if (ball < 0 || ball >= BALL_KINDS) return sendErr(F("Tipo de Pokébola inválido"));
+  int r = encounterCatch(err, &uid, (uint8_t)ball);
   if (r == -2) return sendErr(err);
   JsonDocument d; d["ok"] = true; d["result"] = r; d["uid"] = uid; d["name"] = name; d["balls"] = trainer.balls;
+  d["ball"] = ball; d["left"] = *ballSlot((uint8_t)ball);
   sendJson(d);
 }
 
