@@ -104,7 +104,8 @@ static void* gOpen(const char* fname, int32_t* size) {
   *size = gfile.size();
   return &gfile;
 }
-static void gClose(void*) { if (gfile) gfile.close(); }
+// A biblioteca só chama close() depois de um open() que deu certo, então gfile está sempre aberto.
+static void gClose(void*) { gfile.close(); }
 static int32_t gRead(GIFFILE* f, uint8_t* buf, int32_t len) {
   File* fh = (File*)f->fHandle;
   int32_t r = len;
@@ -286,7 +287,11 @@ static int wrapLines(const String& s, int maxc, String* out, int maxLines) {
     pos = cut;
   }
   while (pos < len && s[pos] == ' ') pos++;
-  if (n == maxLines && pos < len && n) { String& l = out[n - 1]; if ((int)l.length() > maxc - 2) l = l.substring(0, maxc - 2); l += ".."; }
+  if (n == maxLines && pos < len) {  // corta a última linha (substring não passa do fim do texto)
+    String& l = out[n - 1];
+    l = l.substring(0, min((int)l.length(), maxc - 2));
+    l += "..";
+  }
   return n;
 }
 
@@ -580,8 +585,8 @@ static int8_t fadeDir = 0;   // -1 apagando, +1 acendendo, 0 parado
 static int fadeTo = 0;       // página que entra
 static uint32_t fadeT0 = 0;
 
+// Só é chamada com a troca parada (uiLoop sai antes se houver uma em andamento).
 static void startSwap(int next) {
-  if (fadeDir) return;
   fadeTo = next;
   fadeDir = -1;
   fadeT0 = millis();

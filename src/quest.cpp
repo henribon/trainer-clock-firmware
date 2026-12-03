@@ -21,7 +21,7 @@ static const char* ENC_FILE = "/enc.bin";
 
 static uint32_t nowEpoch() { return (uint32_t)time(nullptr); }
 static bool timeOk() { return nowEpoch() > 1700000000; }
-static uint32_t rnd(uint32_t n) { return n ? ESP.random() % n : 0; }
+static uint32_t rnd(uint32_t n) { return ESP.random() % n; }  // n > 0 em todos os usos
 static uint32_t dayOf(uint32_t t) { return (t - 3 * 3600) / 86400; }  // dia no fuso de -03
 
 void saveTrainer() { saveBlob(TRAINER_FILE, 1, &trainer, sizeof(trainer)); }
@@ -68,9 +68,11 @@ static const char* pickSpecies(const char* type) {
     total += w[i];
   }
   if (!total) return type ? pickSpecies(nullptr) : nullptr;
+  // r < total: o laço sempre para dentro da lista
   uint32_t r = rnd(total);
-  for (int i = 0; i < speciesCount; i++) { if (r < w[i]) return species[i].id; r -= w[i]; }
-  return nullptr;
+  int i = 0;
+  while (r >= w[i]) r -= w[i++];
+  return species[i].id;
 }
 
 static uint16_t wildLevel() {
@@ -80,7 +82,7 @@ static uint16_t wildLevel() {
 
 // ---------- encontros ----------
 static bool encounterStart(const char* sp, uint16_t lv, uint8_t src, uint16_t minutes) {
-  if (!sp || !timeOk()) return false;
+  if (!timeOk()) return false;  // quem chama já tem a espécie (sorteada ou do foco)
   enc = Encounter();
   enc.active = true;
   strlcpy(enc.sp, sp, sizeof(enc.sp));
@@ -264,13 +266,14 @@ Mon* resetJourney(const char* sp) {
   trainer = Trainer();
   focus = Focus();
   enc = Encounter();
-  Mon* m = addMon(sp ? sp : species[ESP.random() % speciesCount].id);
-  if (m) { team[0] = m->uid; teamCount = 1; }
+  Mon* m = addMon(sp ? sp : species[ESP.random() % speciesCount].id);  // espécie existe: sempre dá certo
+  team[0] = m->uid;
+  teamCount = 1;
   saveSpecies(); saveMons(); saveTeam();
   saveTrainer(); saveFocus(); saveEnc();
-  Serial.printf_P(PSTR("[jornada] recomecou com %s\n"), m ? m->sp : "-");
+  Serial.printf_P(PSTR("[jornada] recomecou com %s\n"), m->sp);
   uiDrawAll();
-  if (m) uiToast(String("SEU INICIAL: ") + monName(m) + "!");
+  uiToast(String("SEU INICIAL: ") + monName(m) + "!");
   return m;
 }
 

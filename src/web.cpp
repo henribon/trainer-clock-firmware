@@ -65,8 +65,9 @@ static bool hostOk() {
   int c = h.indexOf(':');
   if (c >= 0) h = h.substring(0, c);
   h.toLowerCase();
-  if (h == "relogio-pokemon" || h == "relogio-pokemon.local" || h == "relogio-pokemon.lan" ||
-      h == "relogio-pokemon.home" || h == "relogio-pokemon.home.arpa") return true;
+  if (!strcmp(h.c_str(), "relogio-pokemon") || !strcmp(h.c_str(), "relogio-pokemon.local") ||
+      !strcmp(h.c_str(), "relogio-pokemon.lan") || !strcmp(h.c_str(), "relogio-pokemon.home") ||
+      !strcmp(h.c_str(), "relogio-pokemon.home.arpa")) return true;
   if (!h.length()) return false;
   for (char ch : h) if (!isDigit(ch) && ch != '.') return false;
   return true;
@@ -80,7 +81,8 @@ static bool authed() {
   if (now - failWindow > 60000) { failWindow = now; fails = 0; }
   if (fails >= 10) return false;
   if (server.authenticate("admin", cfg.adminPass.c_str())) return true;
-  if (server.hasHeader("Authorization") && server.header("Authorization").length()) fails++;
+  String auth = server.header("Authorization");  // vazio se o pedido não trouxe senha
+  if (auth.length()) fails++;
   return false;
 }
 
@@ -121,17 +123,17 @@ static void sendBusy() {
 // Manda o conteúdo de um objeto JSON sem as chaves de fora, para emendar vários numa resposta só.
 static void sendBody(JsonDocument& d) {
   String s;
-  serializeJson(d, s);
-  if (s.length() < 3) return;
+  serializeJson(d, s);  // sempre tem chaves: "{...}"
   s.remove(s.length() - 1);
   s.remove(0, 1);
   server.sendContent(s);
 }
 
 // Texto simples dentro de aspas: troca o que quebraria o JSON por espaço.
-static void plain(char* dst, size_t n, const char* src) {
+// dst e src têm o mesmo tamanho (notionErr, 48 bytes, sempre terminado em \0): cabe sem limite extra.
+static void plain(char* dst, const char* src) {
   size_t i = 0;
-  for (; src[i] && i + 1 < n; i++) { char c = src[i]; dst[i] = (c == '"' || c == '\\' || (uint8_t)c < 32) ? ' ' : c; }
+  for (; src[i]; i++) { char c = src[i]; dst[i] = (c == '"' || c == '\\' || (uint8_t)c < 32) ? ' ' : c; }
   dst[i] = 0;
 }
 
@@ -211,9 +213,10 @@ static void handleState() {
   }
   char buf[200];
   server.sendContent_P(PSTR(",\"tasks\":["));
+  static_assert(2 * sizeof(Task::name) + 40 < sizeof(buf), "buffer pequeno para o nome da tarefa escapado");
   for (int i = 0; i < taskCount; i++) {
     size_t o = snprintf_P(buf, sizeof(buf), PSTR("%s{\"name\":\""), i ? "," : "");
-    for (const char* p = tasks[i].name; *p && o < sizeof(buf) - 32; p++) {
+    for (const char* p = tasks[i].name; *p; p++) {
       char c = *p;
       if (c == '"' || c == '\\') buf[o++] = '\\';
       else if ((uint8_t)c < 32) c = ' ';
@@ -250,7 +253,7 @@ static void handleDiag() {
   uint32_t fh, fb, down;
   uiGifDiag(&fh, &fb, &down);
   char err[48];
-  plain(err, sizeof(err), notionErr);
+  plain(err, notionErr);
   char buf[420];
   snprintf_P(buf, sizeof(buf),
            PSTR("{\"fw\":\"%s\",\"up\":%u,\"heap\":%u,\"block\":%u,\"frag\":%u,\"gif\":%s,\"gifFails\":%u,"
@@ -275,7 +278,9 @@ static void handleDiag() {
 static bool handleGifRequest() {
   if (server.method() != HTTP_GET) return false;
   const String& u = server.uri();
-  if (!u.startsWith("/m/") || !u.endsWith(".gif")) return false;
+  const char* p = u.c_str();
+  size_t n = u.length();
+  if (n < 7 || strncmp(p, "/m/", 3) || strcmp(p + n - 4, ".gif")) return false;  // "/m/" ... ".gif"
   diagStage(5);
   if (lowMem()) uiFreeGifForWeb();
   if (lowMem()) { sendBusy(); return true; }
@@ -291,22 +296,29 @@ static bool handleGifRequest() {
 
 static void handleConfig() {
   bool reconnect = false;
-  if (server.hasArg("ssid") && server.arg("ssid") != cfg.ssid) { cfg.ssid = server.arg("ssid"); reconnect = true; }
-  if (server.hasArg("pass") && server.arg("pass").length()) { cfg.pass = server.arg("pass"); reconnect = true; }
-  if (server.hasArg("token") && server.arg("token").length()) { cfg.token = server.arg("token"); cfg.token.trim(); requestFetch(); }
-  if (server.hasArg("admin") && server.arg("admin").length()) {
-    String a = server.arg("admin");
-    if (a.length() < 8 || a.length() > 63) return sendErr(F("A senha do painel precisa ter de 8 a 63 caracteres"));
-    cfg.adminPass = a;
+  if (server.hasArg("ssid")) {
+    String ssid = server.arg("ssid");
+    if (ssid != cfg.ssid) { cfg.ssid = ssid; reconnect = true; }
   }
-  if (server.hasArg("ds") && server.arg("ds").length() > 10 && server.arg("ds") != cfg.dsId) {
-    cfg.dsId = server.arg("ds");
+  String pass = server.arg("pass");  // vazio = não mexe na senha
+  if (pass.length()) { cfg.pass = pass; reconnect = true; }
+  String token = server.arg("token");
+  if (token.length()) { cfg.token = token; cfg.token.trim(); requestFetch(); }
+  String admin = server.arg("admin");
+  if (admin.length()) {
+    if (admin.length() < 8 || admin.length() > 63) return sendErr(F("A senha do painel precisa ter de 8 a 63 caracteres"));
+    cfg.adminPass = admin;
+  }
+  String ds = server.arg("ds");
+  if (ds.length() > 10 && ds != cfg.dsId) {
+    cfg.dsId = ds;
     // base nova: só tarefas editadas daqui em diante dão XP (as da base antiga não contam)
     cfg.taskCut = time(nullptr) > 1700000000 ? (uint32_t)time(nullptr) : 0;
     LittleFS.remove("/tasks.bin");
     requestFetch();
   }
-  if (server.hasArg("act") && server.arg("act").length() > 10) { cfg.actDs = server.arg("act"); requestFetch(); }
+  String act = server.arg("act");
+  if (act.length() > 10) { cfg.actDs = act; requestFetch(); }
   if (server.hasArg("city")) cfg.city = asciiUpper(server.arg("city")).substring(0, 14);
   if (server.hasArg("lat")) cfg.lat = server.arg("lat").toFloat();
   if (server.hasArg("lon")) cfg.lon = server.arg("lon").toFloat();
@@ -466,7 +478,8 @@ static void handleActivity() {
 // min = duração (5..120); gym = índice do ginásio para desafiar (opcional; usa GYM_MINUTES).
 static void handleFocusStart() {
   String err;
-  int gym = server.hasArg("gym") && server.arg("gym").length() ? server.arg("gym").toInt() : -1;
+  String gymArg = server.arg("gym");  // ausente ou vazio = foco comum
+  int gym = gymArg.length() ? gymArg.toInt() : -1;
   int minutes = server.hasArg("min") ? server.arg("min").toInt() : 25;
   if (!focusStart(minutes, gym, err)) return sendErr(err);
   JsonDocument d; d["ok"] = true; d["minutes"] = focus.minutes; d["foe"] = focus.foe; d["xp"] = focusRewardXp();

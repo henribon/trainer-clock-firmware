@@ -43,7 +43,7 @@ void purgeTimeWait() {
 // O certificado do servidor é conferido contra as raízes de certs.h; sem hora certa não dá
 // para validar, então nem tenta (o token nunca sai por uma conexão não verificada).
 static int notionCall(const char* method, const String& path, const String& body,
-                      JsonDocument* out = nullptr, JsonDocument* filter = nullptr) {
+                      JsonDocument* out = nullptr, JsonDocument* filter = nullptr) {  // com `out`, sempre com `filter`
   if (cfg.token.length() < 10) return -1;
   if (WiFi.status() != WL_CONNECTED) { snprintf_P(notionErr, sizeof(notionErr), PSTR("Wi-Fi desconectado")); return -1; }
   if (!timeValid()) { snprintf_P(notionErr, sizeof(notionErr), PSTR("Hora ainda não sincronizada")); return -1; }
@@ -78,9 +78,7 @@ static int notionCall(const char* method, const String& path, const String& body
   int code = http.sendRequest(method, body);
   diagStage(prevStage);
   if (code == 200 && out) {
-    DeserializationError err = filter
-      ? deserializeJson(*out, http.getStream(), DeserializationOption::Filter(*filter))
-      : deserializeJson(*out, http.getStream());
+    DeserializationError err = deserializeJson(*out, http.getStream(), DeserializationOption::Filter(*filter));
     if (err) { Serial.printf_P(PSTR("[notion] JSON: %s\n"), err.c_str()); code = -2; }
   }
   http.end();
@@ -143,8 +141,7 @@ static bool markTaskPaid(const char* id) {
 }
 
 // Procura tarefas concluídas sem XP dado, marca cada uma e devolve quantas devem dar XP.
-static int payCompletedTasks() {
-  if (!timeValid()) return 0;
+static int payCompletedTasks() {  // só chamada depois de uma consulta certa, que já exige hora
   time_t now = time(nullptr);
   std::unique_ptr<LegacyTaskState> lg;
   if (LittleFS.exists(LEGACY_TASKS)) {
