@@ -1,0 +1,872 @@
+// quest.cpp: foco (batalha), encontros, Pokébolas, ginásios e a jornada do treinador.
+// Os sorteios usam a fila de ESP.random() (g_random_queue); o relógio começa em kDefaultEpoch (12:00 de Brasília).
+#include "../common/harness.h"
+#include "../../src/app.h"
+
+static const time_t kHour = 3600;
+
+// Mesmo cálculo do firmware (dia no fuso de -03), para montar as datas dos casos.
+static uint32_t dayOfT(time_t t) { return (uint32_t)((t - 3 * 3600) / 86400); }
+
+// Mundo limpo para cada caso: sem espécies, PC, time, foco ou encontro.
+static void resetQuest() {
+  speciesCount = 0;
+  monCount = 0;
+  teamCount = 0;
+  trainer = Trainer();
+  focus = Focus();
+  enc = Encounter();
+  wx = Weather();
+  starterNew = false;
+  g_epoch = kDefaultEpoch;
+  g_millis = 0;
+}
+
+// Adiciona um Pokémon ao time com o nível dado.
+static Mon* addTeamMon(const char* sp, uint16_t lv) {
+  if (!findSpecies(sp)) upsertSpecies(sp, "NOR");
+  Mon* m = addMon(sp);
+  if (m) {
+    m->lv = lv;
+    team[teamCount++] = m->uid;
+  }
+  return m;
+}
+
+// Pokémon fora do time (só para o PC).
+static Mon* addPcMon(const char* sp, uint16_t lv) {
+  if (!findSpecies(sp)) upsertSpecies(sp, "NOR");
+  Mon* m = addMon(sp);
+  if (m) m->lv = lv;
+  return m;
+}
+
+// Sequência de sorteios: cada valor vai para o próximo ESP.random().
+static void rolls(std::initializer_list<uint32_t> v) { g_random_queue.assign(v.begin(), v.end()); }
+
+// ---------- inicialização ----------
+
+UT_CASE(questinit_sem_arquivos_usa_os_padroes) {
+  resetQuest();
+  questInit();
+  TEST_ASSERT_EQUAL(0, trainer.tasksDone);
+  TEST_ASSERT_FALSE(focus.active);
+  TEST_ASSERT_FALSE(enc.active);
+}
+
+UT_CASE(questinit_recarrega_o_que_foi_salvo) {
+  resetQuest();
+  addTeamMon("BULBA", 4);
+  trainer.tasksDone = 9;
+  trainer.badges = 3;
+  saveTrainer();
+  Mon* m = findMon(team[0]);
+  focus.active = true;
+  focus.uid = m->uid;
+  strcpy(focus.foe, "CHAR");
+  focus.minutes = 25;
+  saveBlob("/focus.bin", 1, &focus, sizeof(focus));
+  enc.active = true;
+  strcpy(enc.sp, "BULBA");
+  enc.lv = 3;
+  saveBlob("/enc.bin", 1, &enc, sizeof(enc));
+  trainer = Trainer();
+  focus = Focus();
+  enc = Encounter();
+  questInit();
+  TEST_ASSERT_EQUAL(9, trainer.tasksDone);
+  TEST_ASSERT_EQUAL(3, trainer.badges);
+  TEST_ASSERT_TRUE(focus.active);
+  TEST_ASSERT_EQUAL_STRING("CHAR", focus.foe);
+  TEST_ASSERT_EQUAL(25, focus.minutes);
+  TEST_ASSERT_TRUE(enc.active);
+  TEST_ASSERT_EQUAL(3, enc.lv);
+}
+
+UT_CASE(questinit_desliga_foco_e_encontro_de_quem_nao_existe) {
+  resetQuest();
+  // foco de um Pokémon que não está mais no PC; encontro de espécie que não existe
+  focus.active = true;
+  focus.uid = 500;
+  saveBlob("/focus.bin", 1, &focus, sizeof(focus));
+  enc.active = true;
+  strcpy(enc.sp, "NAO");
+  saveBlob("/enc.bin", 1, &enc, sizeof(enc));
+  focus = Focus();
+  enc = Encounter();
+  questInit();
+  TEST_ASSERT_FALSE(focus.active);
+  TEST_ASSERT_FALSE(enc.active);
+}
+
+UT_CASE(questinit_mantem_foco_e_encontro_validos) {
+  resetQuest();
+  Mon* m = addTeamMon("BULBA", 2);
+  upsertSpecies("CHAR", "FOG");
+  focus.active = true;
+  focus.uid = m->uid;
+  saveBlob("/focus.bin", 1, &focus, sizeof(focus));
+  enc.active = true;
+  strcpy(enc.sp, "CHAR");
+  saveBlob("/enc.bin", 1, &enc, sizeof(enc));
+  focus = Focus();
+  enc = Encounter();
+  questInit();
+  TEST_ASSERT_TRUE(focus.active);
+  TEST_ASSERT_TRUE(enc.active);
+}
+
+// ---------- nível do time ----------
+
+UT_CASE(nivel_maximo_do_time_ignora_uid_sumido) {
+  resetQuest();
+  TEST_ASSERT_EQUAL(1, teamMaxLv());  // time vazio
+  addTeamMon("BULBA", 9);
+  addTeamMon("CHAR", 5);  // o nível menor depois do maior não muda o máximo
+  team[teamCount++] = 777;  // não existe mais
+  TEST_ASSERT_EQUAL(9, teamMaxLv());
+}
+
+UT_CASE(nivel_do_selvagem_segue_a_media_do_time) {
+  resetQuest();
+  upsertSpecies("BULBA", "NOR");
+  addTeamMon("BULBA", 4);
+  addTeamMon("BULBA", 5);
+  team[teamCount++] = 777;  // sem Pokémon: não entra na média
+  upsertSpecies("CHAR", "FOG");
+  // média (4+5 +1)/2 = 5; sorteios: espécie (0 % 2 → BULBA), nível (2 → 5 + 2 - 2 = 5)
+  rolls({0, 2});
+  String err;
+  TEST_ASSERT_TRUE(focusStart(30, -1, err));
+  TEST_ASSERT_EQUAL(5, focus.foeLv);
+  focusStop();
+  resetQuest();
+  // time com 1,2,2 → média (5+1)/3 = 2; sorteio 0 → 2 - 2 = 0 → 1 (mínimo)
+  addTeamMon("BULBA", 1);
+  addTeamMon("BULBA", 2);
+  addTeamMon("BULBA", 2);
+  rolls({0, 0});
+  TEST_ASSERT_TRUE(focusStart(30, -1, err));
+  TEST_ASSERT_EQUAL(1, focus.foeLv);
+}
+
+UT_CASE(sequencia_de_dias_vale_ate_o_dia_seguinte) {
+  resetQuest();
+  TEST_ASSERT_EQUAL(0, streakNow());  // sem sequência
+  trainer.streak = 4;
+  trainer.lastFocusDay = dayOfT(kDefaultEpoch);
+  TEST_ASSERT_EQUAL(4, streakNow());  // venceu hoje
+  trainer.lastFocusDay = dayOfT(kDefaultEpoch) - 1;
+  TEST_ASSERT_EQUAL(4, streakNow());  // venceu ontem
+  trainer.lastFocusDay = dayOfT(kDefaultEpoch) - 2;
+  TEST_ASSERT_EQUAL(0, streakNow());  // passou um dia inteiro
+  g_epoch = 0;                        // sem hora: mostra o valor guardado
+  TEST_ASSERT_EQUAL(4, streakNow());
+}
+
+// ---------- sorteio de espécie ----------
+
+UT_CASE(sorteio_sem_tipo_prefere_quem_combina_com_o_clima) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  upsertSpecies("BBB", "FOG");
+  addTeamMon("AAA", 5);
+  // calor forte: FOG combina (peso 3); NOR tem peso 1 → total 4
+  wx.ok = true;
+  wx.temp = 30;
+  wx.code = 0;
+  rolls({0, 0, 0});  // rnd(100) pega; sorteio r = 0 cai no AAA; nível
+  onStepsGoal();
+  TEST_ASSERT_TRUE(enc.active);
+  TEST_ASSERT_EQUAL_STRING("AAA", enc.sp);
+  enc.active = false;
+  rolls({1, 1, 1});  // rnd(100)=1 pega; o sorteio 1 cai no BBB (peso 3) com qualquer ordem dos sorteios
+  onStepsGoal();
+  TEST_ASSERT_EQUAL_STRING("BBB", enc.sp);
+}
+
+UT_CASE(sorteio_com_tipo_so_escolhe_daquele_tipo) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  upsertSpecies("BBB", "FOG");
+  addTeamMon("AAA", 6);
+  trainer.focusDone = 2;
+  String err;
+  // ginásio 0 é de Normal: só AAA entra no sorteio, mesmo com BBB na lista
+  rolls({0});
+  TEST_ASSERT_TRUE(focusStart(GYM_MINUTES, 0, err));
+  TEST_ASSERT_EQUAL_STRING("AAA", focus.foe);
+}
+
+UT_CASE(foco_com_especie_sumida_usa_o_nome_do_pokemon) {
+  resetQuest();
+  addTeamMon("BBB", 6);
+  speciesCount = 0;  // a lista de espécies ficou vazia: o adversário é o próprio Pokémon
+  String err;
+  TEST_ASSERT_TRUE(focusStart(30, -1, err));
+  TEST_ASSERT_EQUAL_STRING("BBB", focus.foe);
+}
+
+UT_CASE(encontro_sem_time_usa_nivel_base) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  // sem time, a média é 1: 1 + (0 - 2) → 1 (mínimo)
+  rolls({0, 0, 0});
+  onTasksDone(1);
+  TEST_ASSERT_TRUE(enc.active);
+  TEST_ASSERT_EQUAL(1, enc.lv);
+}
+
+UT_CASE(sorteio_com_tipo_sem_especie_cai_em_qualquer_uma) {
+  resetQuest();
+  upsertSpecies("BBB", "FOG");
+  addTeamMon("BBB", 6);
+  trainer.focusDone = 2;
+  String err;
+  // ginásio 0 (Normal) e nenhum Pokémon Normal na lista: sorteia entre todos
+  rolls({0});
+  TEST_ASSERT_TRUE(focusStart(GYM_MINUTES, 0, err));
+  TEST_ASSERT_EQUAL_STRING("BBB", focus.foe);
+}
+
+// ---------- encontros ----------
+
+UT_CASE(encontro_surge_com_sorteio_e_marca_a_especie_como_vista) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  upsertSpecies("BBB", "NOR");
+  addTeamMon("AAA", 5);
+  TEST_ASSERT_EQUAL(0, findSpecies("BBB")->dex & DEX_SEEN);  // ainda não vista
+  // onTasksDone(1): 30% de chance (0 entra); espécie: 1 % 2 → BBB; nível: 5 + 2 - 2
+  rolls({0, 1, 1});  // 0: chance; 1: espécie (BBB) e nível, qualquer ordem dos sorteios
+  onTasksDone(1);
+  TEST_ASSERT_TRUE(enc.active);
+  TEST_ASSERT_EQUAL(ENC_TASK, enc.src);
+  TEST_ASSERT_EQUAL_STRING("BBB", enc.sp);
+  TEST_ASSERT_EQUAL(kDefaultEpoch + 1800, enc.until);
+  TEST_ASSERT_EQUAL(4, enc.lv);  // 5 + (1 - 2): o sorteio do nível foi 1
+  TEST_ASSERT_EQUAL(DEX_SEEN, findSpecies("BBB")->dex & DEX_SEEN);
+}
+
+UT_CASE(encontro_nao_surge_sem_sorteio_ou_com_regra_de_bloqueio) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  addTeamMon("AAA", 5);
+  // rolagem alta: não surge
+  rolls({99});
+  onTasksDone(1);
+  TEST_ASSERT_FALSE(enc.active);
+  // já tem encontro: nem rola
+  enc.active = true;
+  strcpy(enc.sp, "AAA");
+  rolls({0, 0, 0});
+  onStepsGoal();
+  TEST_ASSERT_EQUAL_STRING("AAA", enc.sp);
+  enc.active = false;
+  // foco em andamento: nada de encontro
+  focus.active = true;
+  onStepsGoal();
+  TEST_ASSERT_FALSE(enc.active);
+  focus.active = false;
+  // sem espécie nenhuma: não rola
+  speciesCount = 0;
+  onStepsGoal();
+  TEST_ASSERT_FALSE(enc.active);
+  upsertSpecies("AAA", "NOR");
+  // hora não sincronizada: não rola
+  g_epoch = 0;
+  rolls({0, 0, 0});
+  onStepsGoal();
+  TEST_ASSERT_FALSE(enc.active);
+}
+
+UT_CASE(encontro_da_vitoria_sem_especie_cadastrada_nao_marca_visto) {
+  resetQuest();
+  // o adversário veio de um foco mas a espécie não está na lista: o encontro existe, sem marcar a Pokédex
+  Mon* m = addTeamMon("AAA", 5);
+  focus.active = true;
+  focus.uid = m->uid;
+  focus.start = (uint32_t)kDefaultEpoch - 3600;
+  focus.minutes = 30;
+  strcpy(focus.foe, "NAO");
+  focus.foeLv = 4;
+  focus.gym = -1;
+  focusStop();
+  TEST_ASSERT_TRUE(enc.active);
+  TEST_ASSERT_EQUAL_STRING("NAO", enc.sp);
+  TEST_ASSERT_EQUAL(kDefaultEpoch + 3600, enc.until);
+}
+
+UT_CASE(encontro_so_surge_com_hora_sincronizada) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  addTeamMon("AAA", 5);
+  g_epoch = 0;
+  rolls({0, 0, 2});
+  onStepsGoal();  // o sorteio daria encontro, mas sem hora não há
+  TEST_ASSERT_FALSE(enc.active);
+  g_epoch = kDefaultEpoch;
+}
+
+UT_CASE(chance_de_captura_segue_nivel_e_origem) {
+  resetQuest();
+  TEST_ASSERT_EQUAL(0, catchChance());  // sem encontro
+  upsertSpecies("AAA", "NOR");
+  addTeamMon("AAA", 10);
+  enc.active = true;
+  enc.lv = 10;
+  enc.src = ENC_RANDOM;
+  TEST_ASSERT_EQUAL(40, catchChance());
+  enc.lv = 5;
+  TEST_ASSERT_EQUAL(65, catchChance());  // 5 níveis acima do selvagem
+  enc.src = ENC_FOCUS;
+  TEST_ASSERT_EQUAL(85, catchChance());  // veio de um foco vencido: +20
+  enc.lv = 60;
+  enc.src = ENC_RANDOM;
+  TEST_ASSERT_EQUAL(10, catchChance());  // mínimo
+  enc.lv = 1;
+  findMon(team[0])->lv = 60;
+  TEST_ASSERT_EQUAL(95, catchChance());  // máximo
+}
+
+UT_CASE(captura_com_sucesso_coloca_no_pc) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  addTeamMon("AAA", 5);
+  trainer.balls = 2;
+  enc.active = true;
+  strcpy(enc.sp, "AAA");
+  enc.lv = 5;
+  enc.src = ENC_TASK;
+  rolls({0});  // 0 < chance: captura
+  String err;
+  uint16_t uid = 0;
+  TEST_ASSERT_EQUAL(1, encounterCatch(err, &uid));
+  TEST_ASSERT_EQUAL(1, trainer.caught);
+  TEST_ASSERT_EQUAL(1, trainer.balls);
+  TEST_ASSERT_FALSE(enc.active);
+  TEST_ASSERT_EQUAL(2, monCount);
+  TEST_ASSERT_NOT_NULL(findMon(uid));
+  TEST_ASSERT_EQUAL(5, findMon(uid)->lv);
+  // sem ponteiro de saída também funciona
+  trainer.balls = 2;
+  enc.active = true;
+  enc.lv = 5;
+  rolls({0});
+  TEST_ASSERT_EQUAL(1, encounterCatch(err, nullptr));
+}
+
+UT_CASE(captura_escapa_ou_foge) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  addTeamMon("AAA", 5);
+  trainer.balls = 5;
+  enc.active = true;
+  strcpy(enc.sp, "AAA");
+  enc.lv = 5;
+  enc.src = ENC_RANDOM;
+  String err;
+  // errou a bola e o selvagem ficou (sorteio 80 ≥ 50)
+  rolls({99, 80});
+  TEST_ASSERT_EQUAL(0, encounterCatch(err, nullptr));
+  TEST_ASSERT_TRUE(enc.active);
+  TEST_ASSERT_EQUAL(4, trainer.balls);
+  // errou a bola e o selvagem fugiu (sorteio 10 < 50)
+  rolls({99, 10});
+  TEST_ASSERT_EQUAL(-1, encounterCatch(err, nullptr));
+  TEST_ASSERT_FALSE(enc.active);
+  TEST_ASSERT_EQUAL(3, trainer.balls);
+}
+
+UT_CASE(captura_recusada_sem_encontro_bolas_ou_pc_cheio) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  addTeamMon("AAA", 5);
+  String err;
+  TEST_ASSERT_EQUAL(-2, encounterCatch(err, nullptr));  // sem encontro
+  TEST_ASSERT_TRUE(err.length() > 0);
+  enc.active = true;
+  strcpy(enc.sp, "AAA");
+  enc.lv = 5;
+  trainer.balls = 0;
+  TEST_ASSERT_EQUAL(-2, encounterCatch(err, nullptr));  // sem Pokébola
+  trainer.balls = 3;
+  while (monCount < MAX_MONS) addPcMon("AAA", 1);
+  TEST_ASSERT_EQUAL(-2, encounterCatch(err, nullptr));  // PC cheio
+  TEST_ASSERT_EQUAL(3, trainer.balls);
+}
+
+UT_CASE(captura_sem_espaco_para_a_especie_devolve_a_bola) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  addTeamMon("AAA", 5);
+  trainer.balls = 3;
+  enc.active = true;
+  strcpy(enc.sp, "NAO");  // espécie inexistente: o PC não aceita
+  enc.lv = 5;
+  rolls({0});
+  String err;
+  TEST_ASSERT_EQUAL(-2, encounterCatch(err, nullptr));
+  TEST_ASSERT_EQUAL(3, trainer.balls);  // a bola volta
+}
+
+UT_CASE(encontro_termina_com_a_rodada_e_pelo_tempo) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  enc.active = true;
+  strcpy(enc.sp, "AAA");
+  encounterRun();
+  TEST_ASSERT_FALSE(enc.active);
+  encounterRun();  // sem encontro: nada a fazer
+  TEST_ASSERT_FALSE(enc.active);
+}
+
+// ---------- Pokébolas e tarefas ----------
+
+UT_CASE(tarefas_e_meta_de_passos_dao_bolas) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  addTeamMon("AAA", 5);
+  onTasksDone(0);  // nada
+  TEST_ASSERT_EQUAL(BALLS_START, trainer.balls);
+  rolls({99});
+  onTasksDone(1);
+  TEST_ASSERT_EQUAL(BALLS_START + 1, trainer.balls);
+  TEST_ASSERT_EQUAL(1, trainer.tasksDone);
+  rolls({99});
+  onTasksDone(5);
+  TEST_ASSERT_EQUAL(BALLS_START + 6, trainer.balls);
+  TEST_ASSERT_EQUAL(6, trainer.tasksDone);
+  rolls({99});
+  onStepsGoal();
+  TEST_ASSERT_EQUAL(BALLS_START + 7, trainer.balls);
+}
+
+// ---------- ginásios ----------
+
+UT_CASE(valores_dos_ginasios_e_vitorias) {
+  resetQuest();
+  TEST_ASSERT_EQUAL(5, gymMinLv(0));
+  TEST_ASSERT_EQUAL(26, gymMinLv(7));
+  TEST_ASSERT_EQUAL(2, gymMinFocus(0));
+  TEST_ASSERT_EQUAL(16, gymMinFocus(7));
+  TEST_ASSERT_FALSE(gymWon(-1));
+  TEST_ASSERT_FALSE(gymWon(GYM_COUNT));
+  TEST_ASSERT_FALSE(gymWon(2));
+  trainer.badges = 1 << 2;
+  TEST_ASSERT_TRUE(gymWon(2));
+}
+
+UT_CASE(ginasio_so_abre_com_requisitos) {
+  resetQuest();
+  String why;
+  TEST_ASSERT_FALSE(gymOpen(-1, &why));
+  TEST_ASSERT_EQUAL_STRING("Ginásio inválido", why.c_str());
+  TEST_ASSERT_FALSE(gymOpen(GYM_COUNT, nullptr));
+  trainer.badges = 1;
+  TEST_ASSERT_FALSE(gymOpen(0, &why));
+  TEST_ASSERT_EQUAL_STRING("Insígnia já conquistada", why.c_str());
+  TEST_ASSERT_FALSE(gymOpen(2, &why));
+  TEST_ASSERT_EQUAL_STRING("Vença o ginásio anterior primeiro", why.c_str());
+  trainer.badges = 1 | 2;
+  addTeamMon("AAA", 4);
+  TEST_ASSERT_FALSE(gymOpen(2, &why));  // ginásio 2 pede nível 11
+  TEST_ASSERT_EQUAL_STRING("Precisa de um Pokémon nível 11 no time", why.c_str());
+  findMon(team[0])->lv = 11;
+  TEST_ASSERT_FALSE(gymOpen(2, &why));  // ginásio 2 pede 6 focos
+  TEST_ASSERT_EQUAL_STRING("Precisa de 6 focos concluídos", why.c_str());
+  trainer.focusDone = 6;
+  TEST_ASSERT_TRUE(gymOpen(2, &why));
+  TEST_ASSERT_EQUAL_STRING("", why.c_str());
+  TEST_ASSERT_TRUE(gymOpen(2, nullptr));
+}
+
+// ---------- foco ----------
+
+UT_CASE(tempo_restante_e_recompensa_do_foco) {
+  resetQuest();
+  TEST_ASSERT_EQUAL(0, focusRemaining());
+  focus.active = true;
+  focus.start = (uint32_t)kDefaultEpoch - 600;
+  focus.minutes = 25;
+  TEST_ASSERT_EQUAL(25 * 60 - 600, focusRemaining());
+  focus.start = (uint32_t)kDefaultEpoch - 3600;
+  TEST_ASSERT_EQUAL(0, focusRemaining());  // já acabou
+  TEST_ASSERT_EQUAL(35, focusRewardXp());   // 25 + 10
+  focus.gym = 0;
+  TEST_ASSERT_EQUAL(55, focusRewardXp());   // 25 + 30 de ginásio
+}
+
+UT_CASE(foco_comeca_com_regras_de_duracao_e_time) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  String err;
+  rolls({0});
+  TEST_ASSERT_FALSE(focusStart(30, -1, err));  // sem time
+  TEST_ASSERT_EQUAL_STRING("Monte um time primeiro", err.c_str());
+  addTeamMon("AAA", 5);
+  TEST_ASSERT_FALSE(focusStart(4, -1, err));
+  TEST_ASSERT_EQUAL_STRING("A duração precisa ficar entre 5 e 120 minutos", err.c_str());
+  TEST_ASSERT_FALSE(focusStart(121, -1, err));
+  g_epoch = 0;
+  TEST_ASSERT_FALSE(focusStart(30, -1, err));
+  TEST_ASSERT_EQUAL_STRING("Hora ainda não sincronizada", err.c_str());
+  g_epoch = kDefaultEpoch;
+  rolls({0});
+  TEST_ASSERT_TRUE(focusStart(30, -1, err));
+  TEST_ASSERT_TRUE(focus.active);
+  TEST_ASSERT_EQUAL(30, focus.minutes);
+  TEST_ASSERT_EQUAL(-1, focus.gym);
+  TEST_ASSERT_EQUAL(findMon(team[0])->uid, focus.uid);
+  TEST_ASSERT_FALSE(focusStart(30, -1, err));  // já tem um foco
+  TEST_ASSERT_EQUAL_STRING("Já existe um foco em andamento", err.c_str());
+}
+
+UT_CASE(foco_de_ginasio_usa_a_batalha_do_lider) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  upsertSpecies("BBB", "FOG");
+  addTeamMon("AAA", 5);
+  String err;
+  TEST_ASSERT_FALSE(focusStart(30, 0, err));  // ginásio 0: só 2 focos e nível 5
+  TEST_ASSERT_EQUAL_STRING("Precisa de 2 focos concluídos", err.c_str());
+  trainer.focusDone = 2;
+  rolls({0, 0});
+  TEST_ASSERT_TRUE(focusStart(30, 0, err));
+  TEST_ASSERT_EQUAL(GYM_MINUTES, focus.minutes);
+  TEST_ASSERT_EQUAL(0, focus.gym);
+  TEST_ASSERT_EQUAL(gymMinLv(0) + 2, focus.foeLv);
+  TEST_ASSERT_EQUAL_STRING("AAA", focus.foe);  // o único NOR
+}
+
+UT_CASE(desistir_desmaia_o_pokemon_e_zera_a_sequencia) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  Mon* m = addTeamMon("AAA", 5);
+  String err;
+  rolls({0});
+  TEST_ASSERT_TRUE(focusStart(30, -1, err));
+  trainer.streak = 3;
+  focusStop();  // desistiu logo no começo
+  TEST_ASSERT_FALSE(focus.active);
+  TEST_ASSERT_EQUAL(1, trainer.focusFail);
+  TEST_ASSERT_EQUAL(0, trainer.streak);
+  TEST_ASSERT_EQUAL(0u, m->xp);
+  focusStop();  // sem foco: nada
+  TEST_ASSERT_EQUAL(1, trainer.focusFail);
+}
+
+UT_CASE(desistir_sem_pokemon_no_pc_usa_nome_generico) {
+  resetQuest();
+  focus.active = true;
+  focus.uid = 555;
+  focus.start = (uint32_t)kDefaultEpoch;
+  focus.minutes = 30;
+  focusStop();
+  TEST_ASSERT_FALSE(focus.active);
+  TEST_ASSERT_EQUAL(1, trainer.focusFail);
+}
+
+UT_CASE(foco_vencido_ao_desistir_conta_como_vitoria) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  Mon* m = addTeamMon("AAA", 5);
+  focus.active = true;
+  focus.uid = m->uid;
+  focus.start = (uint32_t)kDefaultEpoch - 3600;
+  focus.minutes = 30;
+  strcpy(focus.foe, "AAA");
+  focus.foeLv = 4;
+  focus.gym = -1;
+  focusStop();
+  TEST_ASSERT_FALSE(focus.active);
+  TEST_ASSERT_EQUAL(0, trainer.focusFail);
+  TEST_ASSERT_EQUAL(1, trainer.focusDone);
+  TEST_ASSERT_TRUE(m->total >= 40u);  // 30 minutos + 10 de bônus
+}
+
+UT_CASE(vitoria_registra_sequencia_e_encontro_do_adversario) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  Mon* m = addTeamMon("AAA", 5);
+  // primeira vitória: sequência 1, melhor 1, Pokébola +1, adversário vira encontro
+  focus.active = true;
+  focus.uid = m->uid;
+  focus.start = (uint32_t)kDefaultEpoch - 3600;
+  focus.minutes = 30;
+  strcpy(focus.foe, "AAA");
+  focus.foeLv = 4;
+  focus.gym = -1;
+  focusStop();
+  TEST_ASSERT_EQUAL(1, trainer.streak);
+  TEST_ASSERT_EQUAL(1, trainer.bestStreak);
+  TEST_ASSERT_EQUAL(BALLS_START + 1, trainer.balls);
+  TEST_ASSERT_TRUE(enc.active);
+  TEST_ASSERT_EQUAL(ENC_FOCUS, enc.src);
+  TEST_ASSERT_EQUAL(4, enc.lv);
+  // no mesmo dia, a sequência não sobe de novo
+  enc.active = false;
+  focus.active = true;
+  focus.start = (uint32_t)kDefaultEpoch - 3600;
+  focusStop();
+  TEST_ASSERT_EQUAL(1, trainer.streak);
+  TEST_ASSERT_EQUAL(2, trainer.focusDone);
+}
+
+UT_CASE(vitoria_de_dia_seguinte_soma_a_sequencia) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  Mon* m = addTeamMon("AAA", 5);
+  trainer.streak = 2;
+  trainer.bestStreak = 5;
+  trainer.lastFocusDay = dayOfT(kDefaultEpoch) - 1;  // ontem
+  focus.active = true;
+  focus.uid = m->uid;
+  focus.start = (uint32_t)kDefaultEpoch - 3600;
+  focus.minutes = 30;
+  strcpy(focus.foe, "AAA");
+  focusStop();
+  TEST_ASSERT_EQUAL(3, trainer.streak);
+  TEST_ASSERT_EQUAL(5, trainer.bestStreak);
+}
+
+UT_CASE(vitoria_depois_de_um_dia_de_folga_recomeca_a_sequencia) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  Mon* m = addTeamMon("AAA", 5);
+  trainer.streak = 7;
+  trainer.bestStreak = 7;
+  trainer.lastFocusDay = dayOfT(kDefaultEpoch) - 4;  // faz dias
+  focus.active = true;
+  focus.uid = m->uid;
+  focus.start = (uint32_t)kDefaultEpoch - 3600;
+  focus.minutes = 30;
+  strcpy(focus.foe, "AAA");
+  focusStop();
+  TEST_ASSERT_EQUAL(1, trainer.streak);
+  TEST_ASSERT_EQUAL(7, trainer.bestStreak);
+}
+
+UT_CASE(vitoria_com_sequencia_zerada_no_mesmo_dia_comeca_de_um) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  Mon* m = addTeamMon("AAA", 5);
+  trainer.streak = 0;
+  trainer.lastFocusDay = dayOfT(kDefaultEpoch);
+  focus.active = true;
+  focus.uid = m->uid;
+  focus.start = (uint32_t)kDefaultEpoch - 3600;
+  focus.minutes = 30;
+  strcpy(focus.foe, "AAA");
+  focusStop();
+  TEST_ASSERT_EQUAL(1, trainer.streak);
+}
+
+UT_CASE(vitoria_de_ginasio_da_insignia_e_nao_gera_encontro) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  Mon* m = addTeamMon("AAA", 1);  // 80 XP (50 + 30 de ginásio) sobem o nível: sem mensagem de subida
+  trainer.focusDone = 2;
+  focus.active = true;
+  focus.uid = m->uid;
+  focus.start = (uint32_t)kDefaultEpoch - 3600;
+  focus.minutes = GYM_MINUTES;
+  focus.gym = 0;
+  strcpy(focus.foe, "AAA");
+  focus.foeLv = 7;
+  focusStop();
+  TEST_ASSERT_TRUE(m->lv >= 2);
+  TEST_ASSERT_EQUAL(1, trainer.badges & 1);
+  TEST_ASSERT_EQUAL(BALLS_START + 3, trainer.balls);
+  TEST_ASSERT_FALSE(enc.active);
+}
+
+UT_CASE(vitoria_com_encontro_ja_ativo_nao_troca_o_selvagem) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  Mon* m = addTeamMon("AAA", 5);
+  enc.active = true;
+  strcpy(enc.sp, "BBB");
+  focus.active = true;
+  focus.uid = m->uid;
+  focus.start = (uint32_t)kDefaultEpoch - 3600;
+  focus.minutes = 30;
+  strcpy(focus.foe, "AAA");
+  focusStop();
+  TEST_ASSERT_EQUAL_STRING("BBB", enc.sp);
+}
+
+UT_CASE(vitoria_sem_relogio_nao_cria_encontro) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  Mon* m = addTeamMon("AAA", 5);
+  // hora zerada: o foco "já acabou" (início 0), mas sem relógio não há encontro
+  focus.active = true;
+  focus.uid = m->uid;
+  focus.start = 0;
+  focus.minutes = 0;
+  g_epoch = 0;
+  focusStop();
+  TEST_ASSERT_FALSE(focus.active);
+  TEST_ASSERT_FALSE(enc.active);
+  TEST_ASSERT_EQUAL(1, trainer.focusDone);
+}
+
+UT_CASE(vitoria_sem_pokemon_no_pc_nao_da_xp) {
+  resetQuest();
+  focus.active = true;
+  focus.uid = 999;
+  focus.start = (uint32_t)kDefaultEpoch - 3600;
+  focus.minutes = 30;
+  strcpy(focus.foe, "AAA");
+  focusStop();
+  TEST_ASSERT_EQUAL(1, trainer.focusDone);
+  TEST_ASSERT_EQUAL(30, trainer.focusMin);
+}
+
+UT_CASE(vitoria_que_sobe_de_nivel_mostra_o_nome) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  Mon* m = addTeamMon("AAA", 1);
+  focus.active = true;
+  focus.uid = m->uid;
+  focus.start = (uint32_t)kDefaultEpoch - 3600;
+  focus.minutes = 30;  // 40 XP: sobe do nível 1
+  strcpy(focus.foe, "AAA");
+  focusStop();
+  TEST_ASSERT_TRUE(m->lv >= 2);
+  TEST_ASSERT_EQUAL(1, trainer.focusDone);
+}
+
+// ---------- jornada ----------
+
+UT_CASE(recomecar_jornada_apaga_o_pc_e_sorteia_o_inicial) {
+  resetQuest();
+  String err;
+  TEST_ASSERT_NULL(resetJourney(nullptr));  // sem espécies
+  upsertSpecies("AAA", "NOR");
+  upsertSpecies("BBB", "FOG");
+  addTeamMon("AAA", 9);
+  addPcMon("BBB", 3);
+  trainer.badges = 7;
+  trainer.balls = 40;
+  findSpecies("AAA")->dex = DEX_SEEN | DEX_CAUGHT;
+  TEST_ASSERT_NULL(resetJourney("NAO"));  // espécie desconhecida
+  rolls({1});  // sorteio 1 % 2 = 1 → BBB
+  Mon* novo = resetJourney(nullptr);
+  TEST_ASSERT_NOT_NULL(novo);
+  TEST_ASSERT_EQUAL_STRING("BBB", novo->sp);
+  TEST_ASSERT_EQUAL(1, monCount);
+  TEST_ASSERT_EQUAL(1, teamCount);
+  TEST_ASSERT_EQUAL(novo->uid, team[0]);
+  TEST_ASSERT_EQUAL(0, trainer.badges);
+  TEST_ASSERT_EQUAL(BALLS_START, trainer.balls);
+  TEST_ASSERT_EQUAL(0, findSpecies("AAA")->dex);
+  TEST_ASSERT_FALSE(focus.active);
+  TEST_ASSERT_FALSE(enc.active);
+}
+
+UT_CASE(recomecar_com_especie_escolhida) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  Mon* novo = resetJourney("AAA");
+  TEST_ASSERT_NOT_NULL(novo);
+  TEST_ASSERT_EQUAL_STRING("AAA", novo->sp);
+  TEST_ASSERT_EQUAL(1, novo->lv);
+}
+
+// ---------- relógio ----------
+
+UT_CASE(tick_respeita_intervalo_de_um_segundo_e_hora_sincronizada) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  addTeamMon("AAA", 5);
+  g_millis = 5000;
+  g_epoch = 0;  // sem hora: não faz nada
+  questTick();
+  g_epoch = kDefaultEpoch;
+  g_millis = 5500;  // menos de 1 s desde a última vez: ignora
+  questTick();
+  TEST_ASSERT_FALSE(enc.active);
+}
+
+UT_CASE(tick_termina_foco_e_encontro_vencidos) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  Mon* m = addTeamMon("AAA", 5);
+  focus.active = true;
+  focus.uid = m->uid;
+  focus.start = (uint32_t)kDefaultEpoch - 3600;
+  focus.minutes = 30;
+  strcpy(focus.foe, "AAA");
+  focus.foeLv = 4;
+  g_millis = 100000;
+  g_epoch = kDefaultEpoch;
+  rolls({99, 99});  // a virada de hora não acha encontro
+  questTick();
+  TEST_ASSERT_FALSE(focus.active);
+  TEST_ASSERT_EQUAL(1, trainer.focusDone);
+  TEST_ASSERT_EQUAL(ENC_FOCUS, enc.src);  // o adversário virou encontro
+  TEST_ASSERT_TRUE(enc.active);
+  // o encontro do foco tem 60 minutos; passado esse tempo, ele some
+  enc.until = kDefaultEpoch - 1;
+  g_millis += 2000;
+  questTick();
+  TEST_ASSERT_FALSE(enc.active);
+}
+
+UT_CASE(tick_sorteia_encontro_na_virada_da_hora_so_das_8_as_21) {
+  resetQuest();
+  upsertSpecies("AAA", "NOR");
+  addTeamMon("AAA", 5);
+  // primeira leitura: guarda a hora (12h) e não sorteia (99 não entra)
+  g_millis = 10000;
+  g_epoch = kDefaultEpoch;
+  rolls({99});
+  questTick();
+  TEST_ASSERT_FALSE(enc.active);
+  // 9h da manhã: virada dentro da janela → sorteia (0 < 15 → encontro)
+  g_millis += 2000;
+  g_epoch = kDefaultEpoch - 3 * kHour;
+  rolls({0, 0, 0});
+  questTick();
+  TEST_ASSERT_TRUE(enc.active);
+  TEST_ASSERT_EQUAL(ENC_RANDOM, enc.src);
+  encounterRun();
+  // 23h: fora da janela → não sorteia, mesmo com a sorte de 0
+  g_millis += 2000;
+  g_epoch = kDefaultEpoch + 11 * kHour;
+  rolls({0, 0, 2});
+  questTick();
+  TEST_ASSERT_FALSE(enc.active);
+  // mesma hora: não sorteia de novo
+  g_millis += 2000;
+  rolls({0, 0, 2});
+  questTick();
+  TEST_ASSERT_FALSE(enc.active);
+  // 7h: virada fora da janela (antes das 8h)
+  g_millis += 2000;
+  g_epoch = kDefaultEpoch - 5 * kHour;
+  rolls({99});
+  questTick();
+  TEST_ASSERT_FALSE(enc.active);
+}
+
+UT_CASE(tick_fica_em_silencio_sem_hora_ou_dentro_do_intervalo) {
+  resetQuest();
+  g_millis = 50000;
+  g_epoch = 0;
+  questTick();  // sem hora: nem guarda a hora
+  g_epoch = kDefaultEpoch;
+  g_millis = 60000;
+  rolls({99});
+  questTick();
+  TEST_ASSERT_FALSE(focus.active);
+  // foco ativo ainda no meio do tempo: não termina
+  focus.active = true;
+  focus.start = (uint32_t)kDefaultEpoch;
+  focus.minutes = 30;
+  g_millis = 62000;
+  questTick();
+  TEST_ASSERT_TRUE(focus.active);
+}
