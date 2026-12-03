@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <TFT_eSPI.h>
 
-#define FW_VERSION "1.7.2"
+#define FW_VERSION "1.9.0"
 #define MAX_TASKS 24
 #define MAX_TEAM 6
 #define MAX_SPECIES 30  // GIFs diferentes guardados no relógio
@@ -13,9 +13,18 @@
 #define GYM_COUNT 8
 #define GYM_MINUTES 50   // batalha de ginásio = foco de 50 min
 #define BALLS_START 5
+#define BALL_HOURS 3       // +1 Pokébola a cada 3 h (pelo horário: conta mesmo com o relógio desligado)
+#define BALL_CATCHUP 8     // no máximo 8 de uma vez (relógio sem hora ou desligado por muito tempo)
+#define BALL_POKE 0        // tipos de bola: Pokébola,
+#define BALL_GREAT 1       //   Great Ball (+15% de chance),
+#define BALL_ULTRA 2       //   Ultra Ball (+30%)
+#define BALL_MASTER 3      //   e Master Ball (sempre captura)
+#define BALL_KINDS 4
+#define EX_ULTRA_DAYS 7    // dias seguidos de exercício: a cada 7, uma Ultra Ball;
+#define EX_MASTER_DAYS 14  //   a cada 14, uma Master Ball (no lugar da Ultra). Única fonte de Master Ball
 #define STEPS_PER_XP 500   // +1 XP para o time todo a cada 500 passos no dia
 #define STEPS_CAP 20000    // passos acima disso não dão XP (máx. 40 XP por dia)
-#define STEPS_GOAL 10000   // meta do dia: +1 Pokébola, +10 XP para Planta e Fantasma e chance de encontro
+#define STEPS_GOAL 10000   // meta do dia: +1 Pokébola e +1 Ultra Ball, +10 XP para Planta e Fantasma e chance de encontro
 #define DEX_SEEN 1
 #define DEX_CAUGHT 2
 #define ENC_RANDOM 0     // origem do encontro: surpresa
@@ -83,13 +92,18 @@ extern char notionErr[48];
 extern bool starterNew;     // o Pokémon inicial acabou de ser sorteado (instalação nova)
 
 // Treinador: Pokébolas, insígnias e estatísticas.
+// Campos novos sempre no fim (o arquivo antigo é convertido em questInit).
 struct Trainer {
-  uint32_t balls = BALLS_START;
+  uint32_t balls = BALLS_START;         // Pokébolas comuns
   uint32_t focusDone = 0, focusMin = 0, focusFail = 0;
   uint32_t tasksDone = 0, caught = 0;
   uint16_t streak = 0, bestStreak = 0;  // dias seguidos com foco vencido
   uint32_t lastFocusDay = 0;
   uint8_t badges = 0;                   // bit g = insígnia do ginásio g
+  uint32_t great = 0, ultra = 0, master = 0;  // bolas melhores
+  uint32_t ballClock = 0;               // epoch da última Pokébola por tempo; 0 = começa a contar agora
+  uint16_t exStreak = 0, bestExStreak = 0;  // dias seguidos com exercício (atividade ou meta de passos)
+  uint32_t lastExDay = 0;
 };
 // Sessão de foco = batalha. O adversário perde vida conforme o tempo passa.
 struct Focus {
@@ -154,6 +168,7 @@ Mon* currentMon(int hour);
 bool weatherMatches(const char* type, int hour);
 const char* typeLabel(const char* type);
 bool validActivity(const char* tipo);
+bool isExercise(const char* tipo);         // atividade que conta na sequência de exercício (não "Outro")
 int activityXp(int minutes);
 int awardActivity(const char* tipo, int minutes, int* xpOut);  // devolve quantos subiram de nível
 // Passos: stepsXp só calcula (sobre uma cópia do estado); depois de marcar no Notion, grava e dá o XP.
@@ -176,9 +191,14 @@ Mon* resetJourney(const char* sp);         // recomeça do zero; sp = inicial (n
 uint32_t focusRemaining();                 // segundos
 int focusRewardXp();
 void onTasksDone(int n);                   // Pokébolas e chance de encontro
-void onStepsGoal();                        // meta de passos: +1 Pokébola e chance de encontro
-int catchChance();                         // 0..100
-int encounterCatch(String& err, uint16_t* uidOut);  // 1 capturou, 0 escapou, -1 fugiu, -2 erro
+int onStepsGoal();                         // meta de passos: +1 Pokébola, +1 Ultra Ball, chance de encontro e dia de exercício
+int onExerciseDay();                       // conta o dia na sequência de exercício; devolve a bola ganha ou -1
+String exerciseMsg(int ball);              // aviso da bola da sequência ("" se -1)
+uint16_t exStreakNow();                    // sequência de exercício que ainda vale hoje
+int catchChance(uint8_t ball = BALL_POKE);  // 0..100
+int encounterCatch(String& err, uint16_t* uidOut, uint8_t ball = BALL_POKE);  // 1 capturou, 0 escapou, -1 fugiu, -2 erro
+uint32_t* ballSlot(uint8_t ball);          // contador do tipo de bola; nullptr se o tipo não existe
+uint32_t nextBallIn();                     // segundos até a próxima Pokébola por tempo
 void encounterRun();
 uint16_t gymMinLv(int g);
 uint16_t gymMinFocus(int g);

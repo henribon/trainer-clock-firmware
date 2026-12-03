@@ -144,7 +144,7 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:1
       <div><div class="nm" id="encName" style="font-family:var(--px);font-size:14px"></div>
         <p class="hint" id="encInfo" style="margin:6px 0 0"></p></div>
     </div>
-    <div class="row"><button class="pri" id="encCatch" type="button">Jogar Pokébola</button><button id="encRun" type="button">Deixar ir</button><span class="msg" id="encMsg"></span></div>
+    <div class="row"><span id="encBalls" style="display:contents"></span><button id="encRun" type="button">Deixar ir</button><span class="msg" id="encMsg"></span></div>
   </section>
 
   <section id="focusSec">
@@ -194,7 +194,7 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:1
     <div class="stats" id="stats"></div>
     <p class="hint" id="stepsLine"></p>
     <h2 style="margin-top:4px">INSIGNIAS</h2>
-    <p class="hint">Oito ginásios, um por tipo, em ordem. Cada batalha de ginásio é um foco de <span id="gymMin">50</span> minutos contra o líder; terminar vale a insígnia e 3 Pokébolas.</p>
+    <p class="hint">Oito ginásios, um por tipo, em ordem. Cada batalha de ginásio é um foco de <span id="gymMin">50</span> minutos contra o líder; terminar vale a insígnia, 3 Pokébolas e uma Ultra Ball.</p>
     <div class="badges" id="badges"></div>
     <ul class="gyms" id="gyms"></ul>
     <div class="msg" id="gymMsg"></div>
@@ -416,6 +416,7 @@ function renderSpecies(){
 function renderAll(){renderTeam();renderPC();renderDetail();}
 
 // ---------- encontro ----------
+const BALLS=[["balls","Pokébola"],["great","Great Ball"],["ultra","Ultra Ball"],["master","Master Ball"]];
 const SRC=["apareceu de surpresa","apareceu depois de uma tarefa","foi vencido no foco","apareceu ao bater a meta de passos"];
 function renderEnc(){
   const e=S.enc;$("encSec").hidden=!e.active;if(!e.active)return;
@@ -423,17 +424,19 @@ function renderEnc(){
   $("encName").textContent=`${e.sp.toUpperCase()} · LV ${e.lv}`;
   const left=Math.max(0,Math.ceil((e.until-S.time)/60));
   $("encLeft").textContent=`VAI EMBORA EM ${left} MIN`;
-  $("encInfo").textContent=`${TYPE_NAME[e.type]||e.type}, ${SRC[e.src]||""}. Chance de captura: ${e.chance}%. Você tem ${S.trainer.balls} Pokébola${S.trainer.balls===1?"":"s"}.`;
-  $("encCatch").disabled=!S.trainer.balls;
+  const ch=e.chances||[e.chance,e.chance,e.chance,100];
+  $("encInfo").textContent=`${TYPE_NAME[e.type]||e.type}, ${SRC[e.src]||""}. Escolha a bola: as melhores aumentam a chance de captura.`;
+  $("encBalls").innerHTML=BALLS.map(([k,n],i)=>{const q=S.trainer[k]||0;return (i&&!q)?"":`<button class="pri" type="button" data-ball="${i}"${q?"":" disabled"}>${n} ×${q} · ${ch[i]}%</button>`;}).join("");
+  document.querySelectorAll("[data-ball]").forEach(b=>b.onclick=()=>throwBall(+b.dataset.ball));
 }
-$("encCatch").onclick=async()=>{
-  $("encCatch").disabled=true;msg($("encMsg"),"Jogando…");
-  try{const j=await post("/api/encounter/catch",form({}));
+async function throwBall(i){
+  document.querySelectorAll("[data-ball]").forEach(b=>b.disabled=true);msg($("encMsg"),"Jogando…");
+  try{const j=await post("/api/encounter/catch",form({ball:i}));
     if(j.result===1){selUid=j.uid;msg($("encMsg"),"");msg($("focusMsg"),`${j.name} foi para o PC!`,"ok");}
-    else msg($("encMsg"),j.result===0?"Escapou da Pokébola! Tente de novo.":`${j.name} fugiu.`,j.result===0?"err":"");
+    else msg($("encMsg"),j.result===0?`Escapou da ${BALLS[i][1]}! Tente de novo.`:`${j.name} fugiu.`,j.result===0?"err":"");
     await load();
-  }catch(e){msg($("encMsg"),e.message,"err");$("encCatch").disabled=false;}
-};
+  }catch(e){msg($("encMsg"),e.message,"err");renderEnc();}
+}
 $("encRun").onclick=async()=>{try{await post("/api/encounter/run",form({}));msg($("encMsg"),"");await load();}catch(e){msg($("encMsg"),e.message,"err");}};
 
 // ---------- foco ----------
@@ -445,7 +448,7 @@ function renderFocus(){
   $("focusTag").textContent=f.active?(f.gym>=0?"GINASIO "+(TYPE_NAME[S.gyms[f.gym].type]||"").toUpperCase():"EM BATALHA"):`SEQUENCIA ${S.trainer.streak} DIA${S.trainer.streak===1?"":"S"}`;
   if(!f.active){
     const m=onScreen();
-    $("focusHint").textContent=m?`${monName(m)} (na tela agora) entra em batalha contra um Pokémon selvagem. Terminar dá 1 XP por minuto + 10 e uma Pokébola, e o adversário fica esperando captura.`:"Monte um time para começar.";
+    $("focusHint").textContent=m?`${monName(m)} (na tela agora) entra em batalha contra um Pokémon selvagem. Terminar dá 1 XP por minuto + 10 e uma Pokébola (25+ min: mais uma Great Ball; 50+ min: mais uma Ultra Ball), e o adversário fica esperando captura.`:"Monte um time para começar.";
     $("durs").innerHTML=DURS.map(d=>`<button class="chip${d===dur?" on":""}" type="button" data-d="${d}">${d} MIN</button>`).join("")+`<input type="number" id="durIn" min="5" max="120" value="${dur}" aria-label="Minutos">`;
     document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{dur=+b.dataset.d;renderFocus();});
     $("durIn").onchange=e=>{dur=Math.max(5,Math.min(120,+e.target.value||25));renderFocus();};
@@ -476,7 +479,9 @@ $("focusQuit").onclick=async()=>{const b=$("focusQuit");
 // ---------- treinador e ginásios ----------
 function renderTrainer(){
   const t=S.trainer,seen=S.species.filter(s=>s.d&1).length,caught=S.species.filter(s=>s.d&2).length;
-  const st=[["POKEBOLAS",t.balls,"ganhe com tarefas e focos"],["FOCOS",t.focusDone,`${t.focusMin} min no total`],["SEQUENCIA",`${t.streak} d`,`melhor: ${t.bestStreak} dias`],
+  const nb=Math.ceil((t.nextBall||0)/60),nbTxt=nb>=60?`${Math.floor(nb/60)}h${String(nb%60).padStart(2,"0")}`:`${nb} min`;
+  const st=[["POKEBOLAS",t.balls,`próxima em ${nbTxt} (1 a cada ${t.ballHours||3} h)`],["BOLAS MELHORES",`G${t.great||0} U${t.ultra||0} M${t.master||0}`,"Great +15% · Ultra +30% · Master 100%"],["FOCOS",t.focusDone,`${t.focusMin} min no total`],["SEQUENCIA",`${t.streak} d`,`melhor: ${t.bestStreak} dias`],
+    ["EXERCICIO",`${t.exStreak||0} d`,`${14-(t.exStreak||0)%14} d para a Master Ball · melhor: ${t.bestExStreak||0}`],
     ["POKEDEX",`${caught}/${S.species.length}`,`${seen} vistos`],["CAPTURAS",t.caught,"Pokémon selvagens"],["TAREFAS",t.tasksDone,"concluídas"]];
   $("stats").innerHTML=st.map(([a,b,c])=>`<div class="stat"><span>${a}</span><b>${b}</b><span>${c}</span></div>`).join("");
   const sp=S.steps||{total:0,goal:10000};
