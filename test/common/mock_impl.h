@@ -56,6 +56,7 @@ bool g_update_begin_ok = true, g_update_write_ok = true, g_update_end_ok = true;
 std::string g_update_err;
 int g_update_begin_calls = 0, g_update_end_calls = 0, g_update_write_calls = 0;
 size_t g_update_begin_size = 0;
+bool g_update_running = false;
 int g_tw_aborts = 0;
 int g_dns_starts = 0, g_dns_process = 0;
 bool g_fail_nothrow_alloc = false;
@@ -316,6 +317,7 @@ void mock_reset() {
   g_update_err.clear();
   g_update_begin_calls = g_update_end_calls = g_update_write_calls = 0;
   g_update_begin_size = 0;
+  g_update_running = false;
   g_tw_aborts = 0;
   g_dns_starts = g_dns_process = 0;
   g_fail_nothrow_alloc = false;

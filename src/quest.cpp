@@ -5,13 +5,15 @@
 // Pokébolas: comum, Great (+15%), Ultra (+30%) e Master (sempre captura). Chegam com o tempo
 //   (uma a cada BALL_HOURS horas), tarefas, focos, meta de passos e ginásios. A Master Ball é rara:
 //   só vem de EX_MASTER_DAYS dias seguidos de exercício.
-//   Desistir faz o Pokémon desmaiar: sem XP e a sequência de dias volta a zero.
-// Encontros: surgem ao vencer um foco, ao concluir tarefas e de surpresa na virada da hora.
-//   A espécie é sorteada, com mais chance para as que combinam com o clima.
+//   Desistir faz o Pokémon desmaiar: sem XP, mas a sequência de dias continua.
+// Encontros: surgem ao vencer um foco, ao concluir tarefas, na meta de passos e de surpresa na
+//   virada da hora. O relógio sorteia a raridade (comum, evoluído, lendário), o brilho (shiny) e
+//   guarda o clima do momento; o painel sorteia a espécie na PokeAPI com esses dados.
 // Ginásios: 8, um por tipo, em ordem. Cada um pede nível no time e focos concluídos;
 //   a batalha é um foco de GYM_MINUTES minutos e vale a insígnia.
 #include "app.h"
 #include <time.h>
+#include <LittleFS.h>
 
 Trainer trainer;
 Focus focus;
@@ -27,7 +29,7 @@ static bool timeOk() { return nowEpoch() > 1700000000; }
 static uint32_t rnd(uint32_t n) { return ESP.random() % n; }  // n > 0 em todos os usos
 static uint32_t dayOf(uint32_t t) { return (t - 3 * 3600) / 86400; }  // dia no fuso de -03
 
-// Formato 1 do treinador (até a v1.7.2): só Pokébolas comuns. Convertido ao carregar.
+// Formato 1 do treinador (até a v1.8.0): só Pokébolas comuns. Convertido ao carregar.
 struct TrainerV1 {
   uint32_t balls;
   uint32_t focusDone, focusMin, focusFail;
@@ -38,8 +40,8 @@ struct TrainerV1 {
 };
 
 void saveTrainer() { saveBlob(TRAINER_FILE, 2, &trainer, sizeof(trainer)); }
-static void saveFocus() { saveBlob(FOCUS_FILE, 1, &focus, sizeof(focus)); }
-static void saveEnc() { saveBlob(ENC_FILE, 1, &enc, sizeof(enc)); }
+static void saveFocus() { saveBlob(FOCUS_FILE, 2, &focus, sizeof(focus)); }
+static void saveEnc() { saveBlob(ENC_FILE, 2, &enc, sizeof(enc)); }
 
 static void loadTrainer() {
   if (loadBlob(TRAINER_FILE, 2, &trainer, sizeof(trainer))) return;
@@ -57,12 +59,14 @@ static void loadTrainer() {
 
 void questInit() {
   loadTrainer();
-  if (!loadBlob(FOCUS_FILE, 1, &focus, sizeof(focus))) focus = Focus();
-  if (!loadBlob(ENC_FILE, 1, &enc, sizeof(enc))) enc = Encounter();
+  if (!loadBlob(FOCUS_FILE, 2, &focus, sizeof(focus))) focus = Focus();
+  if (!loadBlob(ENC_FILE, 2, &enc, sizeof(enc))) enc = Encounter();
   focus.foe[sizeof(focus.foe) - 1] = 0;
+  focus.type[sizeof(focus.type) - 1] = 0;
   enc.sp[sizeof(enc.sp) - 1] = 0;
+  enc.type[sizeof(enc.type) - 1] = 0;
   if (focus.active && !findMon(focus.uid)) focus.active = false;
-  if (enc.active && !findSpecies(enc.sp)) enc.active = false;
+  if (enc.active && enc.sp[0] && !LittleFS.exists(monPath(enc.sp))) enc.active = false;
 }
 
 uint16_t teamMaxLv() {
@@ -83,50 +87,109 @@ uint16_t streakNow() {
   return trainer.lastFocusDay + 1 >= dayOf(nowEpoch()) ? trainer.streak : 0;
 }
 
-// Sorteia uma espécie. Com `type`, só desse tipo (se não houver nenhuma, qualquer uma).
-// Espécies que combinam com o clima de agora têm o triplo de chance.
-static const char* pickSpecies(const char* type) {
-  time_t n = time(nullptr);
-  struct tm t; localtime_r(&n, &t);
-  uint32_t total = 0;
-  uint8_t w[MAX_SPECIES];
-  for (int i = 0; i < speciesCount; i++) {
-    w[i] = (type && strcmp(species[i].type, type)) ? 0 : (weatherMatches(species[i].type, t.tm_hour) ? 3 : 1);
-    total += w[i];
-  }
-  if (!total) return type ? pickSpecies(nullptr) : nullptr;
-  // r < total: o laço sempre para dentro da lista
-  uint32_t r = rnd(total);
-  int i = 0;
-  while (r >= w[i]) r -= w[i++];
-  return species[i].id;
-}
-
 static uint16_t wildLevel() {
   int lv = (int)teamAvgLv() + (int)rnd(5) - 2;
   return lv < 1 ? 1 : lv;
 }
 
 // ---------- encontros ----------
-static bool encounterStart(const char* sp, uint16_t lv, uint8_t src, uint16_t minutes) {
-  if (!timeOk()) return false;  // quem chama já tem a espécie (sorteada ou do foco)
+// GIF de um selvagem que não virou espécie: apaga quando ele vai embora.
+static void encounterEnd() {
+  bool wild = enc.sp[0] && !findSpecies(enc.sp);
+  enc.active = false;
+  if (wild) { uiPauseGif(); LittleFS.remove(monPath(enc.sp)); }
+}
+
+// GIF do adversário do foco que não é espécie salva nem virou encontro: apaga.
+static void dropFoeGif() {
+  if (!focus.foe[0] || findSpecies(focus.foe) || (enc.active && !strcmp(enc.sp, focus.foe))) return;
+  uiPauseGif();
+  LittleFS.remove(monPath(focus.foe));
+}
+
+// Sorteio de um selvagem (o painel escolhe a espécie na PokeAPI com estes dados):
+//   Lendário: 1%, +2 com tempestade, +1 à noite (20h às 5h); o dobro na meta de passos.
+//   Evoluído: 20%. Brilhante (shiny): 1 em 100, 1 em 50 na meta de passos.
+//   wx: tipos que combinam com o clima e a hora agora. Devolve o bônus de nível da raridade.
+static int rollWild(bool steps, uint8_t& tier, bool& shiny, uint8_t& wxm, uint32_t& seed) {
+  time_t n = time(nullptr);
+  struct tm t; localtime_r(&n, &t);
+  int legend = 1 + (wx.ok && wx.code >= 95 ? 2 : 0) + (t.tm_hour >= 20 || t.tm_hour < 5 ? 1 : 0);
+  if (steps) legend *= 2;
+  int r = rnd(100);
+  tier = r < legend ? TIER_LEGEND : r < legend + 20 ? TIER_EVOLVED : TIER_COMMON;
+  shiny = rnd(steps ? 50 : 100) == 0;
+  wxm = 0;
+  for (int i = 0; i < GYM_COUNT; i++) if (weatherMatches(GYM_TYPES[i], t.tm_hour)) wxm |= 1 << i;
+  seed = ESP.random();
+  return tier == TIER_LEGEND ? 10 : tier == TIER_EVOLVED ? 3 : 0;
+}
+
+// Selvagem novo. minutes = 0: fica até capturar ou deixar ir.
+// Quem chama já conferiu a hora.
+static void encounterRoll(uint8_t src, uint16_t minutes) {
+  bool steps = src == ENC_STEPS;
+  bool q = enc.queued && !steps;  // a vez dos passos continua guardada
   enc = Encounter();
+  enc.queued = q;
   enc.active = true;
-  strlcpy(enc.sp, sp, sizeof(enc.sp));
-  enc.lv = lv;
   enc.src = src;
-  enc.until = nowEpoch() + minutes * 60UL;
-  Species* s = findSpecies(sp);
+  enc.lv = wildLevel();  // sorteado antes da raridade: a ordem dos sorteios fica fixa
+  enc.lv += rollWild(steps, enc.tier, enc.shiny, enc.wx, enc.seed);
+  enc.until = minutes ? nowEpoch() + minutes * 60UL : 0;
+  saveEnc();
+  Serial.printf_P(PSTR("[encontro] raridade %u shiny %u lv %u (origem %u)\n"), enc.tier, enc.shiny, enc.lv, src);
+  uiDrawAll();
+}
+
+// O adversário vencido no foco fica esperando captura por 60 min. Se o painel ainda não o
+// revelou, o encontro leva a mesma semente: ao abrir o painel, sai o mesmo Pokémon.
+static bool encounterFromFocus() {
+  if (!timeOk()) return false;
+  bool q = enc.queued;
+  enc = Encounter();
+  enc.queued = q;
+  enc.active = true;
+  enc.src = ENC_FOCUS;
+  strlcpy(enc.sp, focus.foe, sizeof(enc.sp));
+  strlcpy(enc.type, focus.type, sizeof(enc.type));
+  enc.lv = focus.foeLv;
+  enc.tier = focus.tier;
+  enc.shiny = focus.shiny;
+  enc.wx = focus.wx;
+  enc.seed = focus.seed;
+  enc.until = nowEpoch() + 60 * 60UL;
+  Species* s = enc.sp[0] ? findSpecies(enc.sp) : nullptr;
   if (s && !(s->dex & DEX_SEEN)) { s->dex |= DEX_SEEN; saveSpecies(); }
   saveEnc();
-  Serial.printf_P(PSTR("[encontro] %s lv %u (origem %u)\n"), sp, lv, src);
+  Serial.printf_P(PSTR("[encontro] adversario do foco %s lv %u\n"), enc.sp[0] ? enc.sp : "?", enc.lv);
   uiDrawAll();
   return true;
 }
 
 static void encounterMaybe(uint8_t src, int pct) {
-  if (enc.active || focus.active || !speciesCount || !timeOk()) return;
-  if ((int)rnd(100) < pct) encounterStart(pickSpecies(nullptr), wildLevel(), src, 30);
+  if (enc.active || focus.active || !timeOk()) return;
+  if ((int)rnd(100) < pct) encounterRoll(src, 30);
+}
+
+bool focusReveal(const char* sp, const char* type) {
+  if (!focus.active || focus.foe[0]) return false;
+  strlcpy(focus.foe, sp, sizeof(focus.foe));
+  strlcpy(focus.type, type, sizeof(focus.type));
+  saveFocus();
+  uiDrawAll();
+  return true;
+}
+
+bool encounterReveal(const char* sp, const char* type) {
+  if (!enc.active || enc.sp[0]) return false;
+  strlcpy(enc.sp, sp, sizeof(enc.sp));
+  strlcpy(enc.type, type, sizeof(enc.type));
+  Species* s = findSpecies(sp);
+  if (s && !(s->dex & DEX_SEEN)) { s->dex |= DEX_SEEN; saveSpecies(); }
+  saveEnc();
+  uiDrawAll();
+  return true;
 }
 
 // ---------- Pokébolas ----------
@@ -176,7 +239,7 @@ int catchChance(uint8_t ball) {
   if (!enc.active) return 0;
   if (ball == BALL_MASTER) return 100;
   int c = 40 + 5 * ((int)teamMaxLv() - (int)enc.lv) + (enc.src == ENC_FOCUS ? 20 : 0);
-  c = constrain(c, 10, 95);
+  c = enc.tier == TIER_LEGEND ? constrain(c - 30, 5, 60) : constrain(c, 10, 95);
   return min(95, c + (ball == BALL_GREAT ? 15 : ball == BALL_ULTRA ? 30 : 0));
 }
 
@@ -184,26 +247,32 @@ int encounterCatch(String& err, uint16_t* uidOut, uint8_t ball) {
   uint32_t* have = ballSlot(ball);
   if (!have) { err = F("Tipo de Pokébola inválido"); return -2; }
   if (!enc.active) { err = F("Nenhum Pokémon selvagem agora"); return -2; }
+  if (!enc.sp[0]) { err = F("Abra o painel para revelar o Pokémon primeiro"); return -2; }
+  bool newSp = !findSpecies(enc.sp);
+  if (newSp && speciesCount >= MAX_SPECIES) {
+    err = String(F("Espécies cheias (")) + MAX_SPECIES + F("). Apague um GIF sem uso na seção Espécies");
+    return -2;
+  }
   if (!*have) {
     err = ball == BALL_POKE ? String(F("Sem Pokébolas. Elas chegam com o tempo, tarefas e focos"))
                             : String(F("Você não tem essa bola"));
     return -2;
   }
   if (monCount >= MAX_MONS) { err = F("O PC está cheio. Solte alguém antes"); return -2; }
-  String nm = asciiUpper(String(enc.sp));
+  String nm = spName(enc.sp);
   (*have)--;
   int r;
   if ((int)rnd(100) < catchChance(ball)) {
-    Mon* m = addMon(enc.sp);
-    if (!m) { (*have)++; err = F("O PC está cheio. Solte alguém antes"); return -2; }
+    if (newSp) upsertSpecies(enc.sp, enc.type);
+    Mon* m = addMon(enc.sp);  // espécie e vaga no PC conferidas acima: sempre dá certo
     m->lv = enc.lv;
     saveMons();
     trainer.caught++;
     if (uidOut) *uidOut = m->uid;
-    enc.active = false;
+    encounterEnd();
     r = 1;
   } else if (rnd(100) < 50) {
-    enc.active = false;
+    encounterEnd();
     r = -1;
   } else {
     r = 0;
@@ -217,7 +286,7 @@ int encounterCatch(String& err, uint16_t* uidOut, uint8_t ball) {
 
 void encounterRun() {
   if (!enc.active) return;
-  enc.active = false;
+  encounterEnd();
   saveEnc();
   uiDrawAll();
 }
@@ -249,11 +318,14 @@ String exerciseMsg(int ball) {
   return m + trainer.exStreak + F(" DIAS DE EXERCICIO");
 }
 
+// Meta de passos: +1 Pokébola, +1 Ultra Ball e um encontro garantido, que fica até você capturar
+// ou deixar ir (se já houver um encontro ou um foco, ele espera a vez). Também é dia de exercício.
 int onStepsGoal() {
   trainer.balls++;
   trainer.ultra++;
   saveTrainer();
-  encounterMaybe(ENC_STEPS, 50);
+  if (enc.active || focus.active || !timeOk()) { enc.queued = true; saveEnc(); }
+  else encounterRoll(ENC_STEPS, 0);
   return onExerciseDay();
 }
 
@@ -312,11 +384,19 @@ bool focusStart(int minutes, int gym, String& err) {
   focus.minutes = minutes;
   focus.uid = m->uid;
   focus.gym = gym;
-  const char* foe = pickSpecies(gym >= 0 ? GYM_TYPES[gym] : nullptr);
-  strlcpy(focus.foe, foe ? foe : m->sp, sizeof(focus.foe));
-  focus.foeLv = gym >= 0 ? gymMinLv(gym) + 2 : wildLevel();
+  if (gym >= 0) {  // líder do ginásio: um evoluído do tipo do ginásio
+    focus.tier = TIER_EVOLVED;
+    focus.wx = 1 << gym;
+    focus.force = true;
+    focus.seed = ESP.random();
+    strlcpy(focus.type, GYM_TYPES[gym], sizeof(focus.type));
+    focus.foeLv = gymMinLv(gym) + 2;
+  } else {
+    focus.foeLv = wildLevel();
+    focus.foeLv += rollWild(false, focus.tier, focus.shiny, focus.wx, focus.seed);
+  }
   saveFocus();
-  Serial.printf_P(PSTR("[foco] %u min, %s contra %s (ginasio %d)\n"), minutes, m->sp, focus.foe, gym);
+  Serial.printf_P(PSTR("[foco] %u min, %s (ginasio %d, raridade %u)\n"), minutes, m->sp, gym, focus.tier);
   uiDrawAll();
   return true;
 }
@@ -327,9 +407,9 @@ void focusStop() {
   if (!focus.active) return;
   if (!focusRemaining()) { focusWin(); return; }  // o tempo já tinha acabado: é vitória, não desistência
   Mon* m = findMon(focus.uid);
+  dropFoeGif();
   focus.active = false;
-  trainer.focusFail++;
-  trainer.streak = 0;
+  trainer.focusFail++;  // desistir não zera a sequência: ela só cai se passar um dia sem foco vencido
   saveFocus();
   saveTrainer();
   uiDrawAll();
@@ -362,7 +442,7 @@ static void focusWin() {
   saveFocus();
   saveTrainer();
   // o adversário vencido fica esperando captura (em ginásio, não: é do líder)
-  if (isGym || enc.active || !encounterStart(focus.foe, focus.foeLv, ENC_FOCUS, 60)) uiDrawAll();
+  if (isGym || enc.active || !encounterFromFocus()) { dropFoeGif(); uiDrawAll(); }
   String msg = isGym ? String("INSIGNIA ") + typeLabel(GYM_TYPES[g]) + "!" : String("VITORIA! +") + xp + " XP";
   if (up && !isGym) msg = String("VITORIA! ") + monName(m) + " SUBIU!";
   uiToast(msg);
@@ -376,7 +456,9 @@ Mon* resetJourney(const char* sp) {
   while (monCount) releaseMon(mons[0].uid);
   for (int i = 0; i < speciesCount; i++) species[i].dex = 0;
   trainer = Trainer();
+  if (focus.active) dropFoeGif();
   focus = Focus();
+  if (enc.active) encounterEnd();  // apaga o GIF do selvagem, se não virou espécie
   enc = Encounter();
   Mon* m = addMon(sp ? sp : species[ESP.random() % speciesCount].id);  // espécie existe: sempre dá certo
   team[0] = m->uid;
@@ -396,7 +478,8 @@ void questTick() {
   if (!timeOk()) return;
   uint32_t n = nowEpoch();
   if (focus.active && n >= focusEnd()) focusWin();
-  if (enc.active && n >= enc.until) { enc.active = false; saveEnc(); uiDrawAll(); }
+  if (enc.active && enc.until && n >= enc.until) { encounterEnd(); saveEnc(); uiDrawAll(); }
+  if (enc.queued && !enc.active && !focus.active) encounterRoll(ENC_STEPS, 0);  // limpa queued
   ballClockTick(n);
   // encontro surpresa na virada da hora, das 8h às 21h (cerca de 2 por dia)
   static int lastHour = -1;

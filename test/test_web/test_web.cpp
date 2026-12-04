@@ -157,7 +157,7 @@ UT_CASE(web_post_sem_cabecalho_csrf_e_recusado) {
                          "/api/nick",     "/api/box",          "/api/species/delete", "/api/reset",
                          "/api/focus/start", "/api/focus/stop", "/api/encounter/catch", "/api/encounter/run",
                          "/api/settype",  "/api/activity",     "/api/refresh",      "/api/restart",
-                         "/api/ota"};
+                         "/api/ota",      "/api/encounter/reveal", "/api/gif/reload"};
   for (const char* r : rotas) {
     web_request(HTTP_POST, r, {}, hdrs(false), {}, kHost);
     TEST_ASSERT_EQUAL_MESSAGE(403, g_resp.code, r);
@@ -318,26 +318,126 @@ UT_CASE(web_estado_com_foco_e_encontro_de_especie_conhecida) {
   strlcpy(focus.foe, "pika", sizeof(focus.foe));
   focus.foeLv = 5;
   enc.active = true;
+  focus.tier = TIER_LEGEND;
+  focus.seed = 99;
+  strlcpy(focus.type, "ELE", sizeof(focus.type));
   strlcpy(enc.sp, "pika", sizeof(enc.sp));
+  strlcpy(enc.type, "ELE", sizeof(enc.type));
   enc.lv = 4;
   enc.until = (uint32_t)g_epoch + 600;
   enc.src = ENC_TASK;
+  enc.shiny = true;
+  enc.seed = 1234;
   get("/api/state");
   TEST_ASSERT_TRUE(bodyHas("\"focus\":{\"active\":true"));
   TEST_ASSERT_TRUE(bodyHas("\"foe\":\"pika\""));
+  TEST_ASSERT_TRUE(bodyHas("\"tier\":2,\"shiny\":false,\"wx\":0,\"force\":false,\"seed\":99,\"type\":\"ELE\""));
   TEST_ASSERT_TRUE(bodyHas("\"enc\":{\"active\":true,\"sp\":\"pika\",\"lv\":4"));
   TEST_ASSERT_TRUE(bodyHas("\"chances\":[25,40,55,100]"));
-  TEST_ASSERT_TRUE(bodyHas("\"type\":\"ELE\"}"));
+  TEST_ASSERT_TRUE(bodyHas("\"type\":\"ELE\",\"tier\":0,\"shiny\":true,\"wx\":0,\"seed\":1234}"));
 }
 
-UT_CASE(web_estado_encontro_de_especie_que_nao_existe_usa_tipo_normal) {
+UT_CASE(web_estado_encontro_nao_revelado_manda_o_sorteio) {
   arrange();
   enc.active = true;
-  strlcpy(enc.sp, "fantasma", sizeof(enc.sp));
   enc.lv = 3;
+  enc.tier = TIER_EVOLVED;
+  enc.wx = 5;
+  enc.seed = 42;
   get("/api/state");
-  TEST_ASSERT_TRUE(bodyHas("\"sp\":\"fantasma\""));
-  TEST_ASSERT_TRUE(bodyHas("\"type\":\"NOR\"}"));
+  TEST_ASSERT_TRUE(bodyHas("\"sp\":\"\""));
+  TEST_ASSERT_TRUE(bodyHas("\"type\":\"NOR\",\"tier\":1,\"shiny\":false,\"wx\":5,\"seed\":42}"));
+}
+
+// ---------- revelar o selvagem sorteado pelo painel (/api/encounter/reveal) ----------
+
+static void revela(const Args& a, const Chunks& c = {}) {
+  web_request(HTTP_POST, "/api/encounter/reveal", a, hdrs(), c, kHost);
+}
+
+UT_CASE(web_revela_selvagem_com_gif_novo) {
+  arrange();
+  enc.active = true;
+  revela({{"id", "Zubat"}, {"type", "FAN"}}, gifUpload(gifBytes()));
+  TEST_ASSERT_EQUAL(200, g_resp.code);
+  TEST_ASSERT_EQUAL_STRING("zubat", enc.sp);
+  TEST_ASSERT_EQUAL_STRING("FAN", enc.type);
+  TEST_ASSERT_TRUE(fs_has("/m/zubat.gif"));
+  TEST_ASSERT_FALSE(fs_has("/m/_up.gif"));
+  TEST_ASSERT_NULL(findSpecies("zubat"));  // só vira espécie se for capturado
+  // de novo: já foi revelado
+  revela({{"id", "onix"}, {"type", "NOR"}}, gifUpload(gifBytes()));
+  TEST_ASSERT_EQUAL(400, g_resp.code);
+  TEST_ASSERT_TRUE(bodyHas("já foi revelado"));
+  TEST_ASSERT_FALSE(fs_has("/m/_up.gif"));
+}
+
+UT_CASE(web_revela_adversario_do_foco) {
+  arrange();
+  spc("pika", "ELE");
+  Mon* m = mon("pika");
+  team[0] = m->uid;
+  teamCount = 1;
+  focus.active = true;
+  focus.start = (uint32_t)g_epoch;
+  focus.minutes = 25;
+  focus.uid = m->uid;
+  revela({{"for", "focus"}, {"id", "onix"}, {"type", "NOR"}}, gifUpload(gifBytes()));
+  TEST_ASSERT_EQUAL(200, g_resp.code);
+  TEST_ASSERT_EQUAL_STRING("onix", focus.foe);
+  TEST_ASSERT_TRUE(fs_has("/m/onix.gif"));
+  revela({{"for", "focus"}, {"id", "onix"}, {"type", "NOR"}});
+  TEST_ASSERT_EQUAL(400, g_resp.code);  // já revelado
+  focus.active = false;
+  focus.foe[0] = 0;
+  revela({{"for", "focus"}, {"id", "onix"}, {"type", "NOR"}});
+  TEST_ASSERT_EQUAL(400, g_resp.code);  // sem foco
+}
+
+UT_CASE(web_revela_especie_que_ja_existe_sem_gif_ou_com_gif_repetido) {
+  arrange();
+  spc("pika", "ELE");
+  fs_put("/m/pika.gif", gifBytes(50));
+  enc.active = true;
+  revela({{"id", "pika"}, {"type", "ELE"}});  // sem arquivo: usa o GIF que já está no relógio
+  TEST_ASSERT_EQUAL(200, g_resp.code);
+  TEST_ASSERT_EQUAL_STRING("pika", enc.sp);
+  enc.sp[0] = 0;
+  revela({{"id", "pika"}, {"type", "ELE"}}, gifUpload(gifBytes()));  // mandou o GIF à toa: descarta
+  TEST_ASSERT_EQUAL(200, g_resp.code);
+  TEST_ASSERT_EQUAL(50u, fs_get("/m/pika.gif").size());
+  TEST_ASSERT_FALSE(fs_has("/m/_up.gif"));
+}
+
+UT_CASE(web_revela_recusa_envio_invalido) {
+  arrange();
+  enc.active = true;
+  revela({{"id", "zubat"}, {"type", "FAN"}});  // espécie nova sem GIF
+  TEST_ASSERT_EQUAL(400, g_resp.code);
+  TEST_ASSERT_TRUE(bodyHas("Envio inválido"));
+  revela({{"id", "zu bat"}, {"type", "FAN"}}, gifUpload(gifBytes()));  // nome inválido
+  TEST_ASSERT_EQUAL(400, g_resp.code);
+  revela({{"id", "zubat"}, {"type", "XXX"}}, gifUpload(gifBytes()));  // tipo inválido
+  TEST_ASSERT_EQUAL(400, g_resp.code);
+  revela({{"id", "zubat"}, {"type", "FAN"}}, gifUpload("GIF"));  // arquivo pequeno demais
+  TEST_ASSERT_EQUAL(400, g_resp.code);
+  revela({{"id", "zubat"}, {"type", "FAN"}}, gifUpload(std::string(40, 'x')));  // não é GIF
+  TEST_ASSERT_EQUAL(400, g_resp.code);
+  revela({{"id", "zubat"}, {"type", "FAN"}}, {{0, ""}, {1, gifBytes()}, {3, ""}});  // envio interrompido
+  TEST_ASSERT_EQUAL(400, g_resp.code);
+  TEST_ASSERT_EQUAL_STRING("", enc.sp);
+  TEST_ASSERT_FALSE(fs_has("/m/_up.gif"));
+  TEST_ASSERT_FALSE(fs_has("/m/zubat.gif"));
+  enc.active = false;  // sem encontro: nada a revelar
+  revela({{"id", "zubat"}, {"type", "FAN"}}, gifUpload(gifBytes()));
+  TEST_ASSERT_EQUAL(400, g_resp.code);
+  TEST_ASSERT_TRUE(bodyHas("já foi revelado"));
+}
+
+UT_CASE(web_recarregar_gif_responde_ok) {
+  arrange();
+  post("/api/gif/reload");
+  TEST_ASSERT_EQUAL(200, g_resp.code);
 }
 
 UT_CASE(web_estado_lista_tarefas_time_especies_pc_e_ginasios) {

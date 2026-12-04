@@ -139,9 +139,15 @@ const char* monType(const Mon* m) {
   return sp ? sp->type : "NOR";
 }
 
+String spName(const char* id) {
+  String s = asciiUpper(String(id));
+  if (s.endsWith("-SH")) { s.remove(s.length() - 3); s += '*'; }
+  return s;
+}
+
 String monName(const Mon* m) {
   if (!m) return "";
-  return m->nick[0] ? String(m->nick) : asciiUpper(String(m->sp));
+  return m->nick[0] ? String(m->nick) : spName(m->sp);
 }
 
 int teamPos(uint16_t uid) {

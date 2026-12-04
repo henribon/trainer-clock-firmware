@@ -20,6 +20,7 @@ class UpdateClass {
     g_update_end_calls++;
     return g_update_end_ok;
   }
+  bool isRunning() const { return g_update_running; }
   String getErrorString() const { return String(g_update_err.c_str()); }
 };
 extern UpdateClass Update;

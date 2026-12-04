@@ -19,6 +19,7 @@ static DNSServer dns;
 static File upFile;
 static size_t upSize = 0;
 static bool upOk = false;
+static bool upStarted = false;  // o pedido trouxe um arquivo
 static bool otaAuth = false;
 static String otaErr;
 
@@ -166,6 +167,7 @@ static void handleState() {
     d["uptime"] = millis() / 1000;
     d["gif"] = uiGifOk();
     d["gifFails"] = uiGifFails();
+    { uint32_t fh, fb, down; uiGifDiag(&fh, &fb, &down); d["gifDown"] = down; d["gifWhy"] = uiGifWhy(); d["gifNeed"] = uiGifNeed(); }
     FSInfo fi; LittleFS.info(fi);
     d["fsUsed"] = fi.usedBytes; d["fsTotal"] = fi.totalBytes;
     JsonObject w = d["wx"].to<JsonObject>();
@@ -192,6 +194,7 @@ static void handleState() {
     if (focus.active) {
       fo["start"] = focus.start; fo["minutes"] = focus.minutes; fo["remaining"] = focusRemaining();
       fo["uid"] = focus.uid; fo["foe"] = focus.foe; fo["foeLv"] = focus.foeLv; fo["gym"] = focus.gym; fo["xp"] = focusRewardXp();
+      fo["tier"] = focus.tier; fo["shiny"] = focus.shiny; fo["wx"] = focus.wx; fo["force"] = focus.force; fo["seed"] = focus.seed; fo["type"] = focus.type;
     }
     JsonObject en = d["enc"].to<JsonObject>();
     en["active"] = enc.active;
@@ -199,7 +202,7 @@ static void handleState() {
       en["sp"] = enc.sp; en["lv"] = enc.lv; en["until"] = enc.until; en["src"] = enc.src; en["chance"] = catchChance();
       JsonArray ch = en["chances"].to<JsonArray>();
       for (uint8_t b = 0; b < BALL_KINDS; b++) ch.add(catchChance(b));
-      Species* es = findSpecies(enc.sp); en["type"] = es ? es->type : "NOR";
+      en["type"] = enc.type; en["tier"] = enc.tier; en["shiny"] = enc.shiny; en["wx"] = enc.wx; en["seed"] = enc.seed;
     }
     server.sendContent_P(PSTR(","));
     sendBody(d);
@@ -262,9 +265,9 @@ static void handleDiag() {
   char buf[420];
   snprintf_P(buf, sizeof(buf),
            PSTR("{\"fw\":\"%s\",\"up\":%u,\"heap\":%u,\"block\":%u,\"frag\":%u,\"gif\":%s,\"gifFails\":%u,"
-           "\"gifFailHeap\":%u,\"gifFailBlock\":%u,\"gifDown\":%u,\"notionErr\":\"%s\",\"boots\":["),
+           "\"gifFailHeap\":%u,\"gifFailBlock\":%u,\"gifDown\":%u,\"gifWhy\":%u,\"gifNeed\":%u,\"notionErr\":\"%s\",\"boots\":["),
            FW_VERSION, (unsigned)(millis() / 1000), ESP.getFreeHeap(), ESP.getMaxFreeBlockSize(), ESP.getHeapFragmentation(),
-           uiGifOk() ? "true" : "false", uiGifFails(), (unsigned)fh, (unsigned)fb, (unsigned)down, err);
+           uiGifOk() ? "true" : "false", uiGifFails(), (unsigned)fh, (unsigned)fb, (unsigned)down, uiGifWhy(), (unsigned)uiGifNeed(), err);
   server.sendContent(buf);
   BootLog log;
   diagLoadBoots(log);
@@ -372,6 +375,7 @@ static void handleUploadChunk() {
   HTTPUpload& up = server.upload();
   if (up.status == UPLOAD_FILE_START) {
     upSize = 0;
+    upStarted = true;
     upOk = uploadAllowed();
     if (!upOk) return;
     uiPauseGif();
@@ -391,6 +395,7 @@ static void handleUploadChunk() {
 // Envia o GIF de uma espécie. Espécie nova também ganha um Pokémon no PC;
 // espécie que já existe só troca o GIF e o tipo (os Pokémon dela continuam iguais).
 static void handleUploadDone() {
+  upStarted = false;
   String id = server.arg("id"), type = server.arg("type");
   id.toLowerCase();
   bool good = upOk && upSize > 20 && validId(id) && validType(type);
@@ -420,6 +425,41 @@ static void handleUploadDone() {
   uiReloadGif();
   JsonDocument d; d["ok"] = true; d["isNew"] = isNew; d["uid"] = m ? m->uid : 0; d["pcFull"] = isNew && !m;
   sendJson(d);
+}
+
+// O painel sorteou a espécie do selvagem na PokeAPI. Manda o GIF junto, a não ser que a espécie
+// já esteja no relógio. O GIF fica em /m/<id>.gif e só vira espécie se ele for capturado.
+static void handleReveal() {
+  String id = server.arg("id"), type = server.arg("type");
+  id.toLowerCase();
+  bool sent = upStarted;
+  bool forFocus = server.arg("for") == "focus";  // adversário do foco (senão, o selvagem)
+  bool open = forFocus ? focus.active && !focus.foe[0] : enc.active && !enc.sp[0];
+  bool good = validId(id) && validType(type) && open;
+  if (good && sent) {
+    good = upOk && upSize > 20;
+    if (good) {
+      File f = LittleFS.open("/m/_up.gif", "r");  // upOk: o arquivo foi gravado
+      char sig[4] = {0};
+      f.readBytes(sig, 3);
+      f.close();
+      good = !strcmp(sig, "GIF");
+    }
+  }
+  if (good && !sent && !findSpecies(id.c_str())) good = false;  // sem GIF, só espécie que já existe
+  upStarted = false;
+  if (!good) {
+    LittleFS.remove("/m/_up.gif");
+    uiReloadGif();
+    return sendErr(!open ? F("Esse Pokémon já foi revelado") : F("Envio inválido: confira nome, tipo e arquivo"));
+  }
+  if (sent) {
+    if (findSpecies(id.c_str())) LittleFS.remove("/m/_up.gif");  // já tem o GIF dessa espécie
+    else { LittleFS.remove(monPath(id.c_str())); LittleFS.rename("/m/_up.gif", monPath(id.c_str())); }
+  }
+  if (forFocus) focusReveal(id.c_str(), type.c_str());
+  else encounterReveal(id.c_str(), type.c_str());
+  sendOk();
 }
 
 // Solta um Pokémon do PC. O GIF da espécie continua no relógio.
@@ -502,7 +542,7 @@ static void handleFocusStop() {
 static void handleCatch() {
   String err;
   uint16_t uid = 0;
-  String name = asciiUpper(String(enc.sp));
+  String name = spName(enc.sp);
   int ball = server.hasArg("ball") ? server.arg("ball").toInt() : BALL_POKE;
   if (ball < 0 || ball >= BALL_KINDS) return sendErr(F("Tipo de Pokébola inválido"));
   int r = encounterCatch(err, &uid, (uint8_t)ball);
@@ -592,10 +632,12 @@ void webInit() {
   server.on("/api/focus/start", HTTP_POST, []() { if (guardPost()) handleFocusStart(); });
   server.on("/api/focus/stop", HTTP_POST, []() { if (guardPost()) handleFocusStop(); });
   server.on("/api/encounter/catch", HTTP_POST, []() { if (guardPost()) handleCatch(); });
+  server.on("/api/encounter/reveal", HTTP_POST, []() { if (guardPost()) handleReveal(); }, handleUploadChunk);
   server.on("/api/encounter/run", HTTP_POST, []() { if (guardPost()) { encounterRun(); sendOk(); } });
   server.on("/api/settype", HTTP_POST, []() { if (guardPost()) handleSetType(); });
   server.on("/api/activity", HTTP_POST, []() { if (guardPost()) handleActivity(); });
   server.on("/api/refresh", HTTP_POST, []() { if (guardPost()) { requestFetch(); sendOk(); } });
+  server.on("/api/gif/reload", HTTP_POST, []() { if (guardPost()) { uiGifRetrySoon(); sendOk(); } });
   server.on("/api/restart", HTTP_POST, []() { if (guardPost()) { sendOk(); delay(300); ESP.restart(); } });
   server.on("/api/ota", HTTP_POST, handleOtaDone, handleOtaChunk);
   server.onNotFound([]() {

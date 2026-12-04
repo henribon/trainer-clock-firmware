@@ -1071,3 +1071,154 @@ UT_CASE(ui_batalha_recupera_o_gif_do_time_quando_ha_memoria) {
   TEST_ASSERT_TRUE(uiGifOk());
   focus = Focus();
 }
+
+// ---------- GIF que trava (v1.8.0): quadros com erro, recarregar pelo painel e o vigia ----------
+
+UT_CASE(ui_gif_com_erro_nos_quadros_fecha_e_reabre) {
+  comeca(12, 0);
+  cfg.pageFixed = true;  // sem troca de página no meio
+  assentar();
+  especie("pika", "ELE");
+  equipe(pokemon("pika"));
+  uiDrawAll();
+  TEST_ASSERT_TRUE(uiGifOk());
+  g_gif.frame_result = -1;
+  passa(100);  // 1º erro: volta ao começo e segue
+  passa(100);  // 2º
+  TEST_ASSERT_TRUE(uiGifOk());
+  g_gif.frame_result = 1;
+  passa(100);  // quadro bom: a conta de erros zera
+  g_gif.frame_result = -1;
+  passa(100);
+  passa(100);
+  TEST_ASSERT_TRUE(uiGifOk());
+  passa(100);  // 3º erro seguido: fecha (o laço da tela vem só a cada 250 ms)
+  TEST_ASSERT_FALSE(uiGifOk());
+  TEST_ASSERT_EQUAL(GIF_WHY_FRAME, uiGifWhy());
+  g_gif.frame_result = 1;
+  passa(300);  // e reabre já, sem esperar os 10 s
+  TEST_ASSERT_TRUE(uiGifOk());
+}
+
+UT_CASE(ui_recarregar_gif_pelo_painel) {
+  comeca(12, 0);
+  cfg.pageFixed = true;  // sem troca de página no meio
+  assentar();
+  especie("pika", "ELE");
+  equipe(pokemon("pika"));
+  uiDrawAll();
+  TEST_ASSERT_TRUE(uiGifOk());
+  uiGifRetrySoon();  // com o GIF aberto: fecha e reabre daqui a ~1 s
+  TEST_ASSERT_FALSE(uiGifOk());
+  passa(1500);
+  TEST_ASSERT_TRUE(uiGifOk());
+  uiFreeGifForWeb();
+  uiGifRetrySoon();  // já fechado: só agenda
+  passa(1500);
+  TEST_ASSERT_TRUE(uiGifOk());
+  TEST_ASSERT_EQUAL(sizeof(AnimatedGIF) + 64, uiGifNeed());
+}
+
+UT_CASE(ui_batalha_contra_lendario_ainda_nao_revelado) {
+  comeca(10, 0);
+  especie("pika", "ELE");
+  equipe(pokemon("pika"));
+  String err;
+  TEST_ASSERT_TRUE(focusStart(25, -1, err));
+  focus.tier = TIER_LEGEND;
+  focus.foe[0] = 0;
+  uiDrawAll();
+  strcpy(focus.foe, "mewtwo-sh");
+  uiDrawAll();
+  focus = Focus();
+}
+
+// Fica por último: o vigia desiste de vez (estado estático) no fim deste caso.
+UT_CASE(ui_vigia_do_gif_reinicia_e_desiste_depois_de_2) {
+  comeca(12, 0);
+  cfg.pageFixed = true;  // sem troca de página no meio
+  assentar();
+  especie("pika", "ELE");
+  especie("bulba", "PLA", false);  // sem arquivo
+  Mon* pika = pokemon("pika");
+  Mon* bulba = pokemon("bulba");
+  equipe(bulba);
+  uiDrawAll();  // o arquivo falta: reiniciar não ajudaria
+  TEST_ASSERT_EQUAL(GIF_WHY_FILE, uiGifWhy());
+  passa(1000);
+  TEST_ASSERT_FALSE(g_restarted);
+  equipe(pika);
+  uiDrawAll();
+  passa(300);  // GIF aberto: o vigia não faz nada (e marca a última vez com GIF)
+  TEST_ASSERT_TRUE(uiGifOk());
+  g_max_block = 10;  // o heap ficou picado: o GIF não volta
+  uiFreeGifForWeb();
+  uint32_t salvo = gT;
+  gT = 1000;  // recém-ligado: não reinicia
+  passa(11000);  // a tentativa falha por memória
+  TEST_ASSERT_EQUAL(GIF_WHY_MEM, uiGifWhy());
+  passa(300);  // e o vigia vê que o relógio ligou há pouco
+  TEST_ASSERT_FALSE(g_restarted);
+  gT = salvo;
+  passa(11000);  // ainda não deu 5 min sem GIF
+  TEST_ASSERT_FALSE(g_restarted);
+  g_update_running = true;  // atualização pelo Wi-Fi em andamento: nunca reinicia
+  for (int k = 0; k < 320; k++) passa(1000);
+  TEST_ASSERT_FALSE(g_restarted);
+  g_update_running = false;
+  uiHoldGif(true);  // rede em andamento: espera
+  passa(1000);
+  TEST_ASSERT_FALSE(g_restarted);
+  uiHoldGif(false);
+  teamCount = 0;  // sem Pokémon na tela: nada para recuperar
+  passa(1000);
+  TEST_ASSERT_FALSE(g_restarted);
+  equipe(pika);
+  passa(1000);  // sem reinícios anteriores: reinicia
+  TEST_ASSERT_TRUE(g_restarted);
+  g_restarted = false;
+  BootLog log;
+  memset(&log, 0, sizeof(log));
+  log.n = 2;
+  log.r[0].valid = 1;
+  log.r[0].stage = 1;               // reinício por outro motivo
+  log.r[1].valid = 1;
+  log.r[1].stage = DIAG_GIF_RESTART;  // só 1 seguido do vigia: tenta de novo
+  saveBlob("/boots.bin", 1, &log, sizeof(log));
+  passa(1000);
+  TEST_ASSERT_TRUE(g_restarted);
+  g_restarted = false;
+  log.r[1].valid = 0;  // registro vazio
+  saveBlob("/boots.bin", 1, &log, sizeof(log));
+  passa(1000);
+  TEST_ASSERT_TRUE(g_restarted);
+  g_restarted = false;
+  // na batalha: reinicia se o Pokémon do foco existe
+  String err;
+  TEST_ASSERT_TRUE(focusStart(25, -1, err));
+  passa(1000);
+  TEST_ASSERT_TRUE(g_restarted);
+  g_restarted = false;
+  focus.uid = 4000;
+  passa(1000);
+  TEST_ASSERT_FALSE(g_restarted);
+  focus = Focus();
+  uiDrawAll();
+  // cartão de treinador na tela: não reinicia
+  relogio(23, 30, 0);  // hora em que o cartão ainda não apareceu neste programa
+  passa(300);  // o cartão abre
+  passa(300);  // e o vigia o vê na tela
+  TEST_ASSERT_FALSE(g_restarted);
+  passa(16000);
+  g_restarted = false;
+  // 2 reinícios seguidos do vigia não resolveram: desiste
+  log.n = 2;
+  log.r[0].valid = log.r[1].valid = 1;
+  log.r[0].stage = log.r[1].stage = DIAG_GIF_RESTART;
+  saveBlob("/boots.bin", 1, &log, sizeof(log));
+  passa(1000);
+  TEST_ASSERT_FALSE(g_restarted);
+  passa(1000);  // já desistiu
+  TEST_ASSERT_FALSE(g_restarted);
+  g_max_block = 20000;
+}

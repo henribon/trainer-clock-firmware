@@ -71,7 +71,7 @@ Na primeira vez, o iPhone pede permissão para o atalho ler os dados do Saúde: 
 
 ## Atalho 3: Modo Foco do iPhone liga o foco do relógio
 
-Quando você ativa um Modo Foco no iPhone (por exemplo, "Trabalho"), o relógio começa uma batalha de foco. Ao desativar, ela termina: **se ainda faltar tempo, conta como desistência** e o Pokémon desmaia. Se o foco já tinha terminado, desativar não faz nada.
+Quando você ativa um Modo Foco no iPhone (por exemplo, "Trabalho"), o relógio começa uma batalha de foco. Ao desativar, ela termina: **se ainda faltar tempo, conta como desistência** e o Pokémon desmaia (sem XP; a sequência de dias não zera). Se o foco já tinha terminado, desativar não faz nada.
 
 Diferente dos outros atalhos, este fala **direto com o relógio**, sem passar pelo Notion. Só funciona com o iPhone **na mesma rede Wi-Fi do relógio**.
 

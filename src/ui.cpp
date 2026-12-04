@@ -12,6 +12,7 @@
 #include <ESP8266WiFi.h>
 #include <time.h>
 #include <new>
+#include <Updater.h>
 
 TFT_eSPI tft;
 static bool uiReady = false;
@@ -86,13 +87,18 @@ static bool stillSkipped = false;   // a imagem parada do adversário ficou para
 static uint32_t gifFailHeap = 0, gifFailBlock = 0;  // memória na última falha ao abrir o GIF
 static uint32_t gifLastOk = 0;      // millis() da última vez em que havia GIF
 static bool gifStuckLogged = false;
+static uint8_t gifFailWhy = 0;      // última falha: GIF_WHY_*
+static uint8_t frameErrs = 0;       // quadros seguidos com erro de leitura
 bool uiGifOk() { return gif != nullptr; }
 uint16_t uiGifFails() { return gifFails; }
+uint8_t uiGifWhy() { return gifFailWhy; }
+uint32_t uiGifNeed() { return sizeof(AnimatedGIF) + 64; }
 void uiGifDiag(uint32_t* failHeap, uint32_t* failBlock, uint32_t* downSec) {
   *failHeap = gifFailHeap; *failBlock = gifFailBlock;
   *downSec = gif ? 0 : (millis() - gifLastOk) / 1000;
 }
-static void gifFailed() {
+static void gifFailed(uint8_t why) {
+  gifFailWhy = why;
   gifFails++;
   gifFailHeap = ESP.getFreeHeap();
   gifFailBlock = ESP.getMaxFreeBlockSize();
@@ -170,6 +176,13 @@ void uiFreeGifForWeb() {
 void uiPauseGif() {
   if (gif) { gif->close(); delete gif; gif = nullptr; }
   gifKey[0] = 0;
+  frameErrs = 0;
+}
+
+// O painel pediu para recarregar: tenta de novo daqui a ~1 s (depois que a resposta sair).
+void uiGifRetrySoon() {
+  if (gif) uiPauseGif();
+  gifRetry = millis() - 9000;
 }
 
 static AnimatedGIF* gifOpenAt(const char* sp, int bx, int by, uint8_t scale = 1) {
@@ -179,13 +192,13 @@ static AnimatedGIF* gifOpenAt(const char* sp, int bx, int by, uint8_t scale = 1)
   if (!sp || !sp[0]) return nullptr;
   diagStage(7);
   // sem memória contínua suficiente: fica sem GIF em vez de reiniciar o relógio
-  if (ESP.getMaxFreeBlockSize() < sizeof(AnimatedGIF) + 64) { gifFailed(); diagIdle(); return nullptr; }
+  if (ESP.getMaxFreeBlockSize() < sizeof(AnimatedGIF) + 64) { gifFailed(GIF_WHY_MEM); diagIdle(); return nullptr; }
   AnimatedGIF* g = new (std::nothrow) AnimatedGIF();
-  if (!g) { gifFailed(); diagIdle(); return nullptr; }
+  if (!g) { gifFailed(GIF_WHY_MEM); diagIdle(); return nullptr; }
   g->begin(GIF_PALETTE_RGB565_LE);
   char p[40];
   snprintf_P(p, sizeof(p), PSTR("/m/%s.gif"), sp);
-  if (!g->open(p, gOpen, gClose, gRead, gSeek, gDraw)) { delete g; gifFailed(); diagIdle(); return nullptr; }
+  if (!g->open(p, gOpen, gClose, gRead, gSeek, gDraw)) { delete g; gifFailed(GIF_WHY_FILE); diagIdle(); return nullptr; }
   int cw = min(64, g->getCanvasWidth()), ch = min(64, g->getCanvasHeight());
   gifX = bx + (64 - cw) * scale / 2;
   gifY = by + (64 - ch) * scale;
@@ -310,9 +323,9 @@ static void drawTag(int x, int y, const char* s, bool filled) {
 static void drawLevel(const Mon* m) {
   tft.fillRect(0, 168, GIF_X, 46, C_B);
   if (enc.active) {
-    txt(10, 172, asciiUpper(String(enc.sp)), C_ACC);
+    txt(10, 172, enc.sp[0] ? spName(enc.sp) : String("???"), C_ACC);
     txt(10, 184, String("LV ") + enc.lv, C_W, C_B, 2);
-    txt(10, 204, "SELVAGEM!", C_ACC);
+    txt(10, 204, enc.tier == TIER_LEGEND ? "LENDARIO!" : "SELVAGEM!", C_ACC);
     return;
   }
   if (!m) return;
@@ -403,7 +416,7 @@ static void drawPage(const struct tm& t) {
   else if (page == P_CLIMA) pageClima(t);
   else pageTarefas(t);
   if (enc.active) {  // Pokémon selvagem por perto: aviso na coluna da esquerda, em todas as páginas
-    txt(10, 140, "CAPTURE NO", C_ACC);
+    txt(10, 140, enc.sp[0] ? "CAPTURE NO" : "VEJA QUEM E", C_ACC);
     txt(10, 150, "PAINEL", C_ACC);
   }
 }
@@ -414,7 +427,8 @@ static void clearContent() {
   tft.fillRect(0, GIF_Y, GIF_X, 128, C_B);    // coluna da esquerda (y 92..219)
 }
 
-static const char* homeSpecies(const Mon* m) { return enc.active ? enc.sp : (m ? m->sp : nullptr); }
+// Selvagem ainda não revelado (sem GIF): o seu Pokémon continua na tela.
+static const char* homeSpecies(const Mon* m) { return enc.active && enc.sp[0] ? enc.sp : (m ? m->sp : nullptr); }
 
 static void drawHomeContent(const struct tm& t) {
   clearContent();
@@ -476,10 +490,11 @@ static void drawBattleAll() {
   String title = focus.gym >= 0 ? String("GINASIO ") + typeLabel(GYM_TYPES[focus.gym]) : String("FOCO");
   drawHeaderBase(title, C_ACC);
   txt(212 - 30, 5, String(focus.minutes) + " MIN", C_LAV, C_B, 1, TR_DATUM);
-  String foe = asciiUpper(String(focus.foe));
-  txt(8, 24, focus.gym >= 0 ? String("LIDER: ") + foe : foe + " SELVAGEM", C_W);
+  String foe = focus.foe[0] ? spName(focus.foe) : String("???");
+  txt(8, 24, focus.gym >= 0 ? String("LIDER: ") + foe : foe + (focus.tier == TIER_LEGEND ? " LENDARIO" : " SELVAGEM"), C_W);
   txt(8, 34, String("LV ") + focus.foeLv, C_LAV);
   drawStill(focus.foe, 166, 22);
+  if (!focus.foe[0]) txt(198, 54, "?", C_LAV, C_B, 4, MC_DATUM);  // o painel ainda não revelou quem é
   drawBattleOwn(m);
   drawBattleHint();
   drawFooter(m);
@@ -674,12 +689,54 @@ void uiToast(const String& msg) {
   toastUntil = millis() + 4000;
 }
 
+// Reinícios seguidos feitos pelo vigia do GIF (do mais novo para trás). Com 2, ele para de tentar:
+// reiniciar não resolveu, e reiniciar de novo só atrapalharia.
+static int gifBootStreak() {
+  BootLog log;
+  diagLoadBoots(log);
+  int n = 0;
+  for (int i = log.n - 1; i >= 0 && log.r[i].valid && log.r[i].stage == DIAG_GIF_RESTART; i--) n++;
+  return n;
+}
+
+// Vigia do GIF: sem GIF na tela há GIF_RESTART_MIN minutos por falta de memória contínua (o heap
+// ficou picado e as tentativas a cada 10 s não resolvem), reinicia o relógio. Tudo fica salvo
+// (time, foco, encontro, passos); só a hora volta em alguns segundos. Nunca durante a rede, uma
+// atualização pelo Wi-Fi ou com o arquivo faltando (aí reiniciar não ajuda).
+static void gifWatchdog(uint32_t ms, const struct tm& t) {
+  static bool gaveUp = false;
+  if (gif || gifHold || gaveUp) return;
+  if (gifFailWhy != GIF_WHY_MEM && gifFailWhy != GIF_WHY_FRAME) return;
+  if (ms < GIF_RESTART_UPTIME_MIN * 60000UL || ms - gifLastOk < GIF_RESTART_MIN * 60000UL) return;
+  bool want = false;  // no cartão de treinador não há GIF
+  if (mode == M_BATTLE) want = findMon(focus.uid) != nullptr;
+  else if (mode == M_HOME) want = homeSpecies(currentMon(t.tm_hour)) != nullptr;
+  if (!want || Update.isRunning()) return;
+  if (gifBootStreak() >= 2) { gaveUp = true; Serial.println(F("[ui] vigia do GIF: 2 reinicios nao resolveram, parei")); return; }
+  Serial.printf_P(PSTR("[ui] vigia do GIF: reiniciando (heap %u bloco %u)\n"), ESP.getFreeHeap(), ESP.getMaxFreeBlockSize());
+  diagStage(DIAG_GIF_RESTART);
+  uiMessage(F("RECARREGANDO"), F("O GIF travou. Reiniciando..."), F("nada se perde"));
+  delay(1500);
+  ESP.restart();
+}
+
 void uiLoop() {
   uint32_t ms = millis();
-  // quadro do GIF
+  // quadro do GIF (0 = último quadro, volta ao começo; negativo = erro de leitura)
   if (gif && (int32_t)(ms - nextFrameAt) >= 0) {
     int delayMs = 0;
-    if (!gif->playFrame(false, &delayMs)) gif->reset();
+    int rc = gif->playFrame(false, &delayMs);
+    if (rc < 0 && ++frameErrs >= 3) {
+      // o GIF parou de desenhar (a imagem ficaria congelada ou vazia): fecha e reabre já
+      Serial.println(F("[ui] GIF com erro nos quadros, reabrindo"));
+      gifFailed(GIF_WHY_FRAME);
+      uiPauseGif();
+      gifRetry = ms - 10001;
+    } else if (rc <= 0) {
+      gif->reset();
+    } else {
+      frameErrs = 0;
+    }
     if (delayMs < 20) delayMs = 20;
     nextFrameAt = ms + delayMs;
   }
@@ -712,6 +769,7 @@ void uiLoop() {
     gifFailBlock = ESP.getMaxFreeBlockSize();
     Serial.printf_P(PSTR("[ui] sem GIF ha 3 min, heap %u bloco %u\n"), gifFailHeap, gifFailBlock);
   }
+  gifWatchdog(ms, t);
 
   if (mode == M_BATTLE) {
     if (retryGif) { Mon* fm = findMon(focus.uid); if (fm) openGifAt(fm->sp, 8, 116); }

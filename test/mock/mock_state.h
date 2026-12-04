@@ -85,6 +85,7 @@ extern bool g_update_begin_ok, g_update_write_ok, g_update_end_ok;
 extern std::string g_update_err;
 extern int g_update_begin_calls, g_update_end_calls, g_update_write_calls;
 extern size_t g_update_begin_size;
+extern bool g_update_running;
 
 // ----- lwip: conexões em TIME_WAIT -----
 extern int g_tw_aborts;

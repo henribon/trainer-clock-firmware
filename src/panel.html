@@ -137,6 +137,12 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:1
     <div class="tab"><div class="l">TAREFAS</div><div class="v" id="tTasks">--</div><div class="bar"><i id="bTasks"></i></div></div>
   </div>
 
+  <section class="encbox" id="gifWarn" hidden>
+    <h2>O POKEMON SUMIU DA TELA</h2>
+    <p class="hint" id="gifWarnTxt" style="margin:6px 0 0"></p>
+    <div class="row"><button class="pri" id="gifReload" type="button">Recarregar GIF</button><button id="gifBoot" type="button">Reiniciar relógio</button><span class="msg" id="gifMsg"></span></div>
+  </section>
+
   <section class="encbox" id="encSec" hidden>
     <h2>POKEMON SELVAGEM!<span class="sp"></span><small id="encLeft"></small></h2>
     <div class="side" style="display:flex;gap:14px;align-items:center;margin-top:10px">
@@ -168,7 +174,7 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:1
         </div>
       </div>
       <div class="row"><button class="del" id="focusQuit" type="button">Desistir</button><span class="msg" id="focusRunMsg"></span></div>
-      <p class="small">Desistir faz o Pokémon desmaiar: sem XP, e a sequência de dias volta a zero.</p>
+      <p class="small">Desistir faz o Pokémon desmaiar: sem XP e sem Pokébola. A sequência de dias continua (ela só zera se passar um dia sem foco vencido).</p>
     </div>
   </section>
 
@@ -297,7 +303,8 @@ const gifUrl=sp=>`/m/${sp}.gif?v=${S?S.fw:0}${bust[sp]?"-"+bust[sp]:""}`;
 document.addEventListener("error",e=>{const i=e.target;
   if(i.tagName==="IMG"&&i.src.includes("/m/")&&!i.dataset.retry){i.dataset.retry="1";setTimeout(()=>{i.src=i.src+(i.src.includes("&r=")?"":"&r="+Date.now());},6000);}},true);
 const TYPE_NAME=Object.fromEntries(TYPES);
-const monName=m=>m.nick||m.sp.toUpperCase();
+const spLabel=id=>id.endsWith("-sh")?id.slice(0,-3).toUpperCase()+" ✨":id.toUpperCase();
+const monName=m=>m.nick||spLabel(m.sp);
 const fmtDate=c=>c?new Date(c*1000).toLocaleDateString("pt-BR",{day:"2-digit",month:"short",year:"numeric"}):"antes da v1.4";
 let box=0,filter="all",selUid=null;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -324,7 +331,7 @@ function render(){
   $("tRain").textContent=w.ok?w.rain+"%":"--";pct("bRain",w.rain);
   $("tTom").textContent=w.ok?Math.round(w.tmax1)+"°C":"--";pct("bTom",w.tmax1/40*100);
   $("tTasks").textContent=S.tasksOk?S.tasks.length:"--";pct("bTasks",S.tasks.length?100:0);
-  renderTeam();renderPC();renderDetail();renderSpecies();renderEnc();renderFocus();renderTrainer();
+  renderTeam();renderPC();renderDetail();renderSpecies();renderEnc();renderFocus();renderTrainer();renderGif();
   // tarefas
   $("tasks").innerHTML=S.tasks.length?S.tasks.map(t=>`<li><span>${esc(t.name)}</span>${t.urgent?'<span class="u">URG</span>':""}</li>`).join(""):`<li><span>${S.tokenSet?(S.tasksOk?"Nenhuma tarefa aberta.":"Buscando…"):"Cole o token do Notion nas configurações."}</span></li>`;
   // config
@@ -377,7 +384,7 @@ function renderDetail(){
   const pos=S.team.indexOf(m.u),other=S.boxes>1?(m.box+1)%S.boxes:-1;
   d.innerHTML=`<h2>${esc(monName(m))}<span class="sp"></span><small>CAIXA ${m.box+1}</small></h2>
     <div class="det"><div class="gifbox"><img alt="" src="${gifUrl(m.sp)}" loading="lazy"></div>
-    <dl><dt>Espécie</dt><dd>${esc(m.sp[0].toUpperCase()+m.sp.slice(1))} · ${TYPE_NAME[m.type]||m.type}</dd>
+    <dl><dt>Espécie</dt><dd>${esc(spLabel(m.sp))} · ${TYPE_NAME[m.type]||m.type}</dd>
     <dt>Nível</dt><dd>${m.lv} · ${m.xp}/${m.need} XP</dd><dt>XP total</dt><dd>${m.total}</dd>
     <dt>Capturado</dt><dd>${fmtDate(m.caught)}</dd><dt>No time</dt><dd>${pos>=0?"sim, posição "+(pos+1):"não"}</dd></dl></div>
     <div class="row">${pos>=0?'<button class="pri" data-a="out">Tirar do time</button>':'<button class="pri" data-a="in">Colocar no time</button>'}
@@ -405,7 +412,7 @@ function renderDetail(){
 function renderSpecies(){
   $("spTotal").textContent=`${S.species.length}/${S.maxSpecies}`;
   $("species").innerHTML=S.species.map(sp=>`<div class="spc"><div class="gifbox"><img alt="" src="${gifUrl(sp.id)}" loading="lazy"></div>
-    <div class="i"><span>${esc(sp.id.toUpperCase())}</span><small>${sp.use} NO PC</small>
+    <div class="i"><span>${esc(spLabel(sp.id))}</span><small>${sp.use} NO PC</small>
     <select data-type="${esc(sp.id)}" aria-label="Tipo de ${esc(sp.id)}">${typeOpts(sp.type)}</select>
     ${sp.use?"":`<button class="del" type="button" data-spdel="${esc(sp.id)}">Apagar GIF</button>`}</div></div>`).join("");
   document.querySelectorAll("[data-type]").forEach(s=>s.onchange=async()=>{try{await post("/api/settype",form({id:s.dataset.type,type:s.value}));msg($("libMsg"),"Tipo atualizado.","ok");await load();}catch(e){msg($("libMsg"),e.message,"err");}});
@@ -417,17 +424,90 @@ function renderAll(){renderTeam();renderPC();renderDetail();}
 
 // ---------- encontro ----------
 const BALLS=[["balls","Pokébola"],["great","Great Ball"],["ultra","Ultra Ball"],["master","Master Ball"]];
-const SRC=["apareceu de surpresa","apareceu depois de uma tarefa","foi vencido no foco","apareceu ao bater a meta de passos"];
+const SRC=["apareceu de surpresa","apareceu depois de uma tarefa","foi vencido no foco","apareceu na meta de passos"];
+const TIER_NAME=["comum","evoluído","LENDÁRIO"];
 function renderEnc(){
   const e=S.enc;$("encSec").hidden=!e.active;if(!e.active)return;
+  $("encLeft").textContent=e.until?`VAI EMBORA EM ${Math.max(0,Math.ceil((e.until-S.time)/60))} MIN`:"FICA ATÉ VOCÊ DECIDIR";
+  const tag=(e.tier===2?"LENDÁRIO! ":"")+(e.shiny?"✨ SHINY! ":"");
+  if(!e.sp){
+    $("encImg").removeAttribute("src");$("encName").textContent=`??? · LV ${e.lv}`;
+    $("encInfo").textContent=`${tag}Um Pokémon ${SRC[e.src]||""}. Descobrindo quem é na PokeAPI…`;
+    $("encBalls").innerHTML="";$("encRun").disabled=true;revealWild(e,"enc");return;
+  }
+  $("encRun").disabled=false;
   $("encImg").src=gifUrl(e.sp);
-  $("encName").textContent=`${e.sp.toUpperCase()} · LV ${e.lv}`;
-  const left=Math.max(0,Math.ceil((e.until-S.time)/60));
-  $("encLeft").textContent=`VAI EMBORA EM ${left} MIN`;
+  $("encName").textContent=`${spLabel(e.sp)} · LV ${e.lv}`;
   const ch=e.chances||[e.chance,e.chance,e.chance,100];
-  $("encInfo").textContent=`${TYPE_NAME[e.type]||e.type}, ${SRC[e.src]||""}. Escolha a bola: as melhores aumentam a chance de captura.`;
+  $("encInfo").textContent=`${tag}${TYPE_NAME[e.type]||e.type}, ${TIER_NAME[e.tier]||""}, ${SRC[e.src]||""}. Escolha a bola: as melhores aumentam a chance de captura.`;
   $("encBalls").innerHTML=BALLS.map(([k,n],i)=>{const q=S.trainer[k]||0;return (i&&!q)?"":`<button class="pri" type="button" data-ball="${i}"${q?"":" disabled"}>${n} ×${q} · ${ch[i]}%</button>`;}).join("");
   document.querySelectorAll("[data-ball]").forEach(b=>b.onclick=()=>throwBall(+b.dataset.ball));
+}
+// ---------- selvagem da PokeAPI ----------
+// O relógio sorteia raridade, brilho e o clima do momento (bits na ordem de GYM_TYPES) e uma semente;
+// o painel sorteia a espécie com essa semente, então recarregar a página não troca o Pokémon.
+const WX_TYPES=["NOR","PLA","AGU","FOG","ELE","PSI","GEL","FAN"];
+const GAME_TYPES={NOR:["normal","flying"],PLA:["grass","bug"],AGU:["water"],FOG:["fire"],ELE:["electric"],PSI:["psychic","fairy"],GEL:["ice"],FAN:["ghost","dark"]};
+const ALL_TYPES=["normal","fire","water","grass","electric","ice","fighting","poison","ground","flying","psychic","bug","rock","ghost","dragon","dark","steel","fairy"];
+// Lendários, míticos e ultracriaturas (Nº da Pokédex).
+const LEGENDS=[144,145,146,150,151,243,244,245,249,250,251,377,378,379,380,381,382,383,384,385,386,480,481,482,483,484,485,486,487,488,489,490,491,492,493,494,
+  638,639,640,641,642,643,644,645,646,647,648,649,716,717,718,719,720,721,772,773,785,786,787,788,789,790,791,792,793,794,795,796,797,798,799,800,801,802,803,804,805,806,807,808,809,
+  888,889,890,891,892,893,894,895,896,897,898,905,1001,1002,1003,1004,1007,1008,1014,1015,1016,1017,1024,1025];
+const LEGEND_SET=new Set(LEGENDS);
+function seeded(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const shuffle=(arr,rng)=>{const a=[...arr];for(let i=a.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+const getJson=async u=>{const r=await fetch(u);if(!r.ok)throw new Error("PokeAPI "+r.status);return r.json();};
+const dexNo=u=>+u.split("/").filter(Boolean).pop();
+// Monta o selvagem do Nº n; null se não serve (raridade errada ou sem GIF animado).
+async function wildCandidate(n,tier,shiny){
+  if(tier<2&&LEGEND_SET.has(n))return null;
+  const s=await getJson(`https://pokeapi.co/api/v2/pokemon-species/${n}`);
+  if(tier<2&&(s.is_legendary||s.is_mythical))return null;
+  if(tier===0&&s.evolves_from_species)return null;
+  if(tier===1&&!s.evolves_from_species)return null;
+  const p=await getJson(`https://pokeapi.co/api/v2/pokemon/${n}`),sp=p.sprites||{};
+  const sd=sp.other?.showdown||{},bw=sp.versions?.["generation-v"]?.["black-white"]?.animated||{};
+  const url=shiny?(sd.front_shiny||bw.front_shiny):(sd.front_default||bw.front_default);
+  if(!url)return null;
+  const types=[...p.types].sort((a,b)=>a.slot-b.slot).map(t=>t.type.name);
+  const type=types.map(t=>TYPE_MAP[t]).find(Boolean)||"NOR";
+  let id=(s.name||p.name).toLowerCase().replace(/[^a-z0-9-]/g,"");
+  id=shiny?id.slice(0,12).replace(/-+$/,"")+"-sh":id.slice(0,15).replace(/-+$/,"");
+  return {n,id,type,types,url};
+}
+async function pickWild(e){
+  const rng=seeded(e.seed>>>0),shiny=!!e.shiny;
+  let tier=e.tier;
+  if(tier===2){for(const n of shuffle(LEGENDS,rng).slice(0,12)){const c=await wildCandidate(n,2,shiny).catch(()=>null);if(c)return c;}tier=1;}
+  const wxGame=WX_TYPES.filter((t,i)=>e.wx&(1<<i)).flatMap(t=>GAME_TYPES[t]);
+  for(let round=0;round<4;round++){
+    // 60% das vezes o tipo combina com o clima e a hora do encontro
+    const pool=wxGame.length&&(e.force||rng()<0.6)?wxGame:ALL_TYPES;
+    const t=pool[Math.floor(rng()*pool.length)];
+    const list=(await getJson(`https://pokeapi.co/api/v2/type/${t}`)).pokemon.map(x=>dexNo(x.pokemon.url)).filter(n=>n<=1025);
+    for(const n of shuffle(list,rng).slice(0,10)){const c=await wildCandidate(n,round<3?tier:0,shiny).catch(()=>null);if(c)return c;}
+  }
+  throw new Error("Não achei um Pokémon na PokeAPI agora. Tento de novo na próxima atualização.");
+}
+// Revela o selvagem (kind "enc") ou o adversário do foco (kind "focus"): sorteia, manda o GIF e recarrega.
+const revealing={};
+async function revealWild(e,kind){
+  if(revealing[kind])return;revealing[kind]=true;
+  const info=kind==="focus"?$("focusRunMsg"):$("encInfo"),err=kind==="focus"?$("focusRunMsg"):$("encMsg");
+  try{
+    const c=await pickWild(e);
+    info.textContent=`Apareceu ${spLabel(c.id)}! Preparando o GIF…`;
+    const fd=new FormData();
+    if(!S.species.some(x=>x.id===c.id)){
+      const gif=await convert(await (await fetch(c.url)).blob(),false);
+      if(gif.size>160000)throw new Error("O GIF ficou grande demais.");
+      fd.append("file",gif,c.id+".gif");
+    }
+    await post(`/api/encounter/reveal?for=${kind}&id=${encodeURIComponent(c.id)}&type=${c.type}`,fd);bumpGif(c.id);
+    if(kind==="focus")info.textContent="";
+    await load();
+  }catch(x){msg(err,x.message,"err");}
+  revealing[kind]=false;
 }
 async function throwBall(i){
   document.querySelectorAll("[data-ball]").forEach(b=>b.disabled=true);msg($("encMsg"),"Jogando…");
@@ -455,8 +535,10 @@ function renderFocus(){
     clearInterval(focusTimer);focusTimer=null;return;
   }
   const own=byUid(f.uid);
-  $("foeImg").src=gifUrl(f.foe);$("ownImg").src=own?gifUrl(own.sp):"";
-  $("foeName").textContent=f.gym>=0?`LIDER: ${f.foe.toUpperCase()}`:`${f.foe.toUpperCase()} SELVAGEM`;
+  $("ownImg").src=own?gifUrl(own.sp):"";
+  const foe=f.foe?spLabel(f.foe):"???";
+  if(f.foe)$("foeImg").src=gifUrl(f.foe);else{$("foeImg").removeAttribute("src");$("focusRunMsg").textContent="Descobrindo o adversário na PokeAPI…";revealWild(f,"focus");}
+  $("foeName").textContent=f.gym>=0?`LIDER: ${foe}`:`${foe} ${f.tier===2?"LENDÁRIO":"SELVAGEM"}${f.shiny?" ✨":""}`;
   $("foeLv").textContent=`LV ${f.foeLv}`;
   $("ownName").textContent=own?monName(own):"";
   $("ownInfo").textContent=own?`LV ${own.lv} · vitória: +${f.xp} XP`:"";
@@ -661,9 +743,46 @@ $("sendAct").onclick=async()=>{
   $("sendAct").disabled=false;
 };
 
+// ---------- GIF da tela ----------
+const GIF_WHY=["","falta memória contínua","o arquivo do GIF está faltando ou estragado","os quadros do GIF deram erro"];
+const kb=b=>Math.round(b/1024)+" KB";
+function gifText(d){
+  if(d.gif)return "";
+  let t=`O relógio está sem o GIF há ${hms(d.gifDown)}`;
+  if(d.gifWhy)t+=`: ${GIF_WHY[d.gifWhy]||"motivo "+d.gifWhy}`;
+  if(d.gifWhy===1)t+=` (o maior bloco livre tem ${kb(d.gifFailBlock??d.maxBlock)}; o GIF precisa de ${kb(d.gifNeed)})`;
+  t+=". ";
+  t+=d.gifWhy===2?"Envie o GIF dessa espécie de novo na seção Espécies.":"Tente recarregar. Se não voltar, reinicie: nada se perde. O relógio também reinicia sozinho depois de 5 minutos sem GIF.";
+  return t;
+}
+function renderGif(){
+  // fechado há menos de 1 min é normal (busca no Notion ou o painel pedindo dados)
+  const bad=!S.gif&&S.gifDown>=60&&!S.ap;
+  $("gifWarn").hidden=!bad;if(!bad)return;
+  $("gifWarnTxt").textContent=gifText({...S,gifFailBlock:S.maxBlock});
+}
+$("gifReload").onclick=async()=>{
+  const m=$("gifMsg");$("gifReload").disabled=true;msg(m,"Recarregando…");
+  try{
+    await post("/api/gif/reload",form({}));
+    await new Promise(r=>setTimeout(r,4000));
+    const d=await (await fetch("/api/diag")).json();
+    if(d.gif){msg(m,"Voltou!","ok");setTimeout(load,1500);}
+    else msg(m,"Ainda sem GIF. "+(d.gifWhy===1?`Maior bloco livre: ${kb(d.block)} (precisa de ${kb(d.gifNeed)}). Reinicie o relógio.`:GIF_WHY[d.gifWhy]||""),"err");
+  }catch(e){msg(m,e.message,"err");}
+  $("gifReload").disabled=false;
+};
+$("gifBoot").onclick=async()=>{
+  const b=$("gifBoot");
+  if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Confirmar: reiniciar agora?";return;}
+  b.disabled=true;
+  try{await post("/api/restart",form({}));msg($("gifMsg"),"Reiniciando. A página recarrega em 20 segundos.","ok");setTimeout(()=>location.reload(),20000);}
+  catch(e){msg($("gifMsg"),e.message,"err");b.disabled=false;b.dataset.armed="";b.textContent="Reiniciar relógio";}
+};
+
 // ---------- diagnóstico ----------
 const RST=["ligou na energia","watchdog de hardware","exceção (travou)","watchdog de software","reinício pelo programa","deep sleep","botão reset"];
-const STAGE=["loop","buscando tarefas","buscando atividades","buscando clima","web /api/state","web /m/ (GIF)","web outro","abrindo GIF","conexão segura (TLS)"];
+const STAGE=["loop","buscando tarefas","buscando atividades","buscando clima","web /api/state","web /m/ (GIF)","web outro","abrindo GIF","conexão segura (TLS)","reinício para recuperar o GIF"];
 const hms=s=>{s=+s||0;const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h} h ${m} min`:`${m} min ${s%60} s`;};
 async function loadDiag(){
   const o=$("diagOut");
@@ -672,7 +791,7 @@ async function loadDiag(){
     const d=await r.json();
     let t=`Firmware ${d.fw} · ligado há ${hms(d.up)}\nMemória livre ${d.heap} · maior bloco ${d.block} · fragmentação ${d.frag}%\n`;
     t+=`GIF: ${d.gif?"aberto":"FECHADO há "+d.gifDown+" s"} · falhas ao abrir: ${d.gifFails}`;
-    if(d.gifFails)t+=` (última: memória ${d.gifFailHeap}, bloco ${d.gifFailBlock})`;
+    if(d.gifFails)t+=` (última: ${GIF_WHY[d.gifWhy]||"?"}; memória ${d.gifFailHeap}, bloco ${d.gifFailBlock}; o GIF precisa de ${d.gifNeed})`;
     t+=`\nNotion: ${d.notionErr||"ok"}\n\nÚltimos reinícios (do mais novo):\n`;
     t+=d.boots.length?d.boots.map((b,i)=>{
       const why=RST[b.r]||("motivo "+b.r);
