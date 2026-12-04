@@ -2,7 +2,7 @@
 
 ## Firmware (host, PlatformIO)
 
-Dois ambientes em `platformio.ini`, cada um com 9 suítes (325 casos):
+Dois ambientes em `platformio.ini`, cada um com 9 suítes (356 casos):
 
 - `native`: validação de certificado do Notion desligada (igual ao firmware de produção).
 - `native-tls`: `-DNOTION_VERIFY_CERT=1`, para a configuração com validação ligada.

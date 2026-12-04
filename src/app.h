@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <TFT_eSPI.h>
 
-#define FW_VERSION "1.9.0"
+#define FW_VERSION "1.9.1"
 #define MAX_TASKS 24
 #define MAX_TEAM 6
 #define MAX_SPECIES 30  // GIFs diferentes guardados no relógio
@@ -31,7 +31,16 @@
 #define ENC_TASK 1       //   tarefa concluída
 #define ENC_FOCUS 2      //   adversário vencido no foco
 #define ENC_STEPS 3      //   meta de passos do dia
+#define TIER_COMMON 0    // raridade do selvagem: primeira forma
+#define TIER_EVOLVED 1   //   já evoluído
+#define TIER_LEGEND 2    //   lendário ou mítico
 #define BL_PIN 5
+#define GIF_WHY_MEM 1    // GIF não abriu: falta memória contínua
+#define GIF_WHY_FILE 2   //   arquivo faltando ou estragado
+#define GIF_WHY_FRAME 3  //   abriu, mas os quadros deram erro
+#define GIF_RESTART_MIN 5         // vigia do GIF: minutos sem GIF (por memória) para reiniciar
+#define GIF_RESTART_UPTIME_MIN 15 //   e ligado há pelo menos isso (evita reiniciar em sequência)
+#define DIAG_GIF_RESTART 9        // etapa da migalha: reinício feito pelo vigia do GIF
 
 struct Config {
   String ssid, pass, token, dsId, actDs, city;
@@ -106,22 +115,38 @@ struct Trainer {
   uint32_t lastExDay = 0;
 };
 // Sessão de foco = batalha. O adversário perde vida conforme o tempo passa.
+// O adversário vem da PokeAPI como os selvagens: o relógio sorteia raridade, brilho, clima e
+// semente; o painel sorteia a espécie e manda o GIF. Até lá, foe fica vazio ("???" na tela).
 struct Focus {
   bool active = false;
   uint32_t start = 0;
   uint16_t minutes = 0;
   uint16_t uid = 0;       // quem batalha
-  char foe[16] = "";      // espécie do adversário
+  char foe[16] = "";      // espécie do adversário; vazio = ainda não revelado
   uint16_t foeLv = 1;
   int8_t gym = -1;        // -1 = foco comum; 0..7 = ginásio
+  uint8_t tier = TIER_COMMON;
+  bool shiny = false;
+  uint8_t wx = 0;         // tipos que combinam (bits na ordem de GYM_TYPES)
+  bool force = false;     // ginásio: só os tipos de wx (no foco comum, 60% das vezes)
+  uint32_t seed = 0;
+  char type[4] = "NOR";
 };
-// Pokémon selvagem esperando captura.
+// Pokémon selvagem esperando captura. O relógio sorteia a raridade, o brilho e o clima do momento;
+// a espécie vem da PokeAPI pelo painel (o relógio não tem memória para baixar sozinho). Até o painel
+// revelar, sp fica vazio. O GIF do selvagem fica em /m/<sp>.gif e só vira espécie se for capturado.
 struct Encounter {
   bool active = false;
-  char sp[16] = "";
+  char sp[16] = "";       // vazio = ainda não revelado
   uint16_t lv = 1;
-  uint32_t until = 0;     // epoch em que ele vai embora
+  uint32_t until = 0;     // epoch em que ele vai embora; 0 = fica até capturar ou deixar ir
   uint8_t src = ENC_RANDOM;
+  uint8_t tier = TIER_COMMON;
+  bool shiny = false;
+  uint8_t wx = 0;         // bit i = o clima combinava com GYM_TYPES[i] na hora do encontro
+  uint32_t seed = 0;      // o painel sorteia a espécie com esta semente (recarregar não muda)
+  char type[4] = "NOR";
+  bool queued = false;    // meta de passos batida com outro encontro ativo: vem quando ele acabar
 };
 extern Trainer trainer;
 extern Focus focus;
@@ -147,6 +172,7 @@ int teamPos(uint16_t uid);                             // posição no time ou -
 int boxCount(uint8_t box);
 const char* monType(const Mon* m);
 String monName(const Mon* m);
+String spName(const char* id);                         // nome na tela; "-sh" (brilhante) vira "*"
 bool loadBlob(const char* path, uint32_t ver, void* data, size_t len);
 void saveBlob(const char* path, uint32_t ver, const void* data, size_t len);
 bool loadHourTrack(HourTrack& h);
@@ -200,6 +226,8 @@ int encounterCatch(String& err, uint16_t* uidOut, uint8_t ball = BALL_POKE);  //
 uint32_t* ballSlot(uint8_t ball);          // contador do tipo de bola; nullptr se o tipo não existe
 uint32_t nextBallIn();                     // segundos até a próxima Pokébola por tempo
 void encounterRun();
+bool encounterReveal(const char* sp, const char* type);  // o painel informa a espécie sorteada
+bool focusReveal(const char* sp, const char* type);      //   idem, para o adversário do foco
 uint16_t gymMinLv(int g);
 uint16_t gymMinFocus(int g);
 bool gymWon(int g);
@@ -218,6 +246,9 @@ void uiStarter(const Mon* m);   // apresenta o Pokémon inicial
 bool uiGifOk();
 bool uiBusy();                  // no meio de uma troca suave de página
 uint16_t uiGifFails();
+uint8_t uiGifWhy();          // última falha do GIF (GIF_WHY_*), 0 = nenhuma
+uint32_t uiGifNeed();        // bloco contínuo que o GIF precisa para abrir
+void uiGifRetrySoon();       // tenta abrir o GIF de novo em ~1 s
 void uiSetBacklight();
 void uiMessage(const String& l1, const String& l2, const String& l3);
 void uiDrawAll();
